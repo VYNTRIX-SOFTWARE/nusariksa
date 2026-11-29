@@ -1,0 +1,95 @@
+[CmdletBinding()]
+param([switch]$EvaluationBuild)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $EvaluationBuild) { throw 'Only evaluation builds are enabled; public distribution requires provenance and license review.' }
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$lock = Get-Content (Join-Path $PSScriptRoot 'dependencies.json') -Raw | ConvertFrom-Json
+$work = Join-Path ([IO.Path]::GetTempPath()) ('nr-' + [Guid]::NewGuid().ToString('N').Substring(0,12))
+$stage = Join-Path $work 'stage'
+$out = Join-Path $root 'dist'
+function Run([string]$exe, [string[]]$argv) {
+    & $exe @argv
+    if ($LASTEXITCODE -ne 0) { throw "Build command failed: $([IO.Path]::GetFileName($exe))" }
+}
+function Fetch($item, [string]$target) {
+    if ($item.sha256 -notmatch '^[0-9a-f]{64}$' -or $item.url -notmatch '^https://') { throw 'Invalid dependency lock.' }
+    Invoke-WebRequest -UseBasicParsing -Uri $item.url -OutFile $target
+    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $target).Hash -ne $item.sha256) { throw 'Dependency checksum mismatch.' }
+}
+# Extract only the PostgreSQL payload; pgAdmin is a separate desktop product.
+# Do not expand its deep directory tree even temporarily on Windows.
+function Expand-PostgresRuntime([string]$zip, [string]$destination) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    New-Item -ItemType Directory -Path $destination -ErrorAction Stop | Out-Null
+    $prefix = [IO.Path]::GetFullPath($destination).TrimEnd('\') + '\'
+    $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+    $skipped = 0
+    try {
+        foreach ($entry in $archive.Entries) {
+            $name = $entry.FullName.Replace('\','/')
+            if ($name -eq 'pgsql/' -or $name -eq 'pgsql') { continue }
+            if (-not $name.StartsWith('pgsql/',[StringComparison]::OrdinalIgnoreCase)) { throw 'Unexpected PostgreSQL archive layout.' }
+            $relative = $name.Substring(6)
+            if ($relative -match '^(?i:pgAdmin 4)(/|$)') { $skipped++; continue }
+            if ($relative -match '(^/|:|(^|/)\.\.?(/|$))') { throw 'Unsafe PostgreSQL archive entry.' }
+            $target = [IO.Path]::GetFullPath((Join-Path $destination ($relative.Replace('/','\'))))
+            if (-not $target.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)) { throw 'Archive entry outside destination.' }
+            if ($target.Length -ge 240) { throw "PostgreSQL runtime path exceeds staging budget: $relative" }
+            if ($name.EndsWith('/')) {
+                New-Item -ItemType Directory -Path $target -Force | Out-Null
+            } else {
+                New-Item -ItemType Directory -Path ([IO.Path]::GetDirectoryName($target)) -Force | Out-Null
+                [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$target,$false)
+            }
+        }
+    } finally { $archive.Dispose() }
+    foreach ($required in @('bin\postgres.exe','bin\initdb.exe','bin\pg_ctl.exe','bin\pg_isready.exe','bin\psql.exe','bin\pg_dump.exe','bin\pg_restore.exe','lib','share\postgresql.conf.sample','share\pg_hba.conf.sample')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $destination $required))) { throw "Missing PostgreSQL runtime component: $required" }
+    }
+    if (Test-Path -LiteralPath (Join-Path $destination 'pgAdmin 4')) { throw 'pgAdmin must not be bundled.' }
+    Write-Output "PostgreSQL runtime extracted; excluded pgAdmin entries: $skipped"
+}
+New-Item -ItemType Directory -Path $stage,$out -Force | Out-Null
+try {
+    $nodeZip = Join-Path $work 'node.zip'
+    $pgZip = Join-Path $work 'postgresql.zip'
+    Fetch $lock.node $nodeZip
+    Fetch $lock.postgresql $pgZip
+    Expand-Archive -LiteralPath $nodeZip -DestinationPath (Join-Path $work 'node')
+    Move-Item (Join-Path $work ('node\node-v' + $lock.node.version + '-win-x64')) (Join-Path $stage 'runtime')
+    Expand-PostgresRuntime $pgZip (Join-Path $stage 'postgresql')
+    New-Item -ItemType Directory -Path (Join-Path $stage 'services'),(Join-Path $stage 'application'),(Join-Path $stage 'tools') | Out-Null
+    Fetch $lock.winsw (Join-Path $stage 'services\NusaRiksa-Application.exe')
+    Copy-Item (Join-Path $PSScriptRoot 'WinSW-LICENSE.txt') (Join-Path $stage 'services\LICENSE.txt')
+    foreach ($name in @('dependencies.json','install.ps1','uninstall.ps1','common.ps1','bootstrap.ps1')) {
+        Copy-Item (Join-Path $PSScriptRoot $name) (Join-Path $stage 'tools')
+    }
+    $app = Join-Path $stage 'application'
+    $archive = Join-Path $work 'source.zip'
+    Run 'git' @('-C',$root,'archive','--format=zip','--output',$archive,'HEAD','apps','database','regulations','scripts','tools','docs','package.json','package-lock.json','README.md','LICENSE','NOTICE.md','TRADEMARKS.md','SECURITY.md','CONTRIBUTING.md')
+    Expand-Archive -LiteralPath $archive -DestinationPath $app
+    $env:PATH = (Join-Path $stage 'runtime') + ';' + $env:PATH
+    Push-Location $app
+    try {
+        Run (Join-Path $stage 'runtime\node.exe') @('scripts/check-node-runtime.js')
+        Run (Join-Path $stage 'runtime\npm.cmd') @('ci','--ignore-scripts','--omit=dev')
+    } finally { Pop-Location }
+    $iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+    $compiler = if ($iscc) { $iscc.Source } else { Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Inno Setup 6\ISCC.exe' }
+    if (-not (Test-Path -LiteralPath $compiler -PathType Leaf)) { throw 'Inno Setup 6 compiler required.' }
+    # Check both source and installed path lengths before invoking the compiler.
+    $installRoot = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'NusaRiksa'
+    $tooLong = @(Get-ChildItem -LiteralPath $stage -Recurse -Force | Where-Object {
+        $_.FullName.Length -ge 240 -or ($installRoot.Length + $_.FullName.Length - $stage.Length) -ge 240
+    } | Select-Object -First 5)
+    if ($tooLong.Count) { throw ('Installer path budget exceeded: ' + (($tooLong | ForEach-Object { $_.FullName.Substring($stage.Length) }) -join ', ')) }
+    Run $compiler @("/DStageDir=$stage","/DOutputPath=$out",(Join-Path $PSScriptRoot 'nusariksa.iss'))
+    $exe = Join-Path $out 'NusaRiksa-Setup-x64-evaluation.exe'
+    if (-not (Test-Path -LiteralPath $exe)) { throw 'Installer missing.' }
+    $sum = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash.ToLowerInvariant()
+    [IO.File]::WriteAllText((Join-Path $out 'SHA256SUMS.txt'),($sum + '  NusaRiksa-Setup-x64-evaluation.exe' + [Environment]::NewLine))
+    Run 'git' @('-C',$root,'archive','--format=zip','--output',(Join-Path $out 'NusaRiksa-source.zip'),'HEAD')
+} finally {
+    Remove-Item -LiteralPath $work -Recurse -Force
+}
