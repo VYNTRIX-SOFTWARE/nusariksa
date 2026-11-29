@@ -1,0 +1,21 @@
+{
+  "node": {
+    "version": "24.22.3",
+    "url": "https://nodejs.org/dist/v24.22.3/node-v24.22.3-win-x64.zip",
+    "sha256": "e612af99f626ab415ea225af6bce5c971feb448cb5cae250bb1c3fa50c5f7d9f",
+    "provenance": "https://nodejs.org/uk/blog/release/v24.22.3"
+  },
+  "postgresql": {
+    "version": "17.12-2",
+    "url": "https://get.enterprisedb.com/postgresql/postgresql-17.12-2-windows-x64-binaries.zip",
+    "sha256": "520c8c6f19abb3b31fa83ec5e486e2f769eedd7593d94e60a7cda8a5bfb4df91",
+    "provenance": "https://community.chocolatey.org/packages/psql17/17.12.2",
+    "publisherChecksumVerified": false
+  },
+  "winsw": {
+    "version": "2.14.0",
+    "url": "https://github.com/winsw/winsw/releases/download/v2.14.0/WinSW.NET462.exe",
+    "sha256": "5099b87c7b2d8ec6441adc477aa9d82aa3cee132b6dd69f95682212ac3b61654",
+    "provenance": "https://api.github.com/repos/winsw/winsw/releases/tags/v2.14.0"
+  }
+}

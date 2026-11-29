@@ -1,0 +1,40 @@
+name: Windows installer
+on:
+  push:
+    branches: [main, development]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  evaluation:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Periksa sintaks skrip
+        shell: pwsh
+        run: |
+          Get-ChildItem installer/windows -Filter *.ps1 | ForEach-Object {
+            $tokens = $null
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors)
+            if ($errors.Count) { throw "Invalid PowerShell: $($_.Name): $errors" }
+          }
+      - name: Bangun installer evaluasi
+        shell: powershell
+        run: .\installer\windows\build.ps1 -EvaluationBuild
+      - name: Uji instalasi dan penghapusan
+        shell: powershell
+        run: .\installer\windows\smoke.ps1
+      - name: Simpan artefak evaluasi
+        uses: actions/upload-artifact@v4
+        with:
+          name: nusariksa-windows-evaluation
+          path: |
+            dist/NusaRiksa-Setup-x64-evaluation.exe
+            dist/SHA256SUMS.txt
+            dist/NusaRiksa-source.zip
+          if-no-files-found: error
+          retention-days: 7

@@ -5,6 +5,7 @@ Mulai dari dokumen yang sesuai dengan pekerjaan Anda. Petugas bank tidak perlu m
 | Pembaca | Dokumen | Kegunaan |
 | --- | --- | --- |
 | Petugas TI, kepatuhan, dan pemeriksa | [Panduan Penggunaan](PANDUAN-PENGGUNA.md) | Langkah penggunaan aplikasi, pencatatan, peninjauan, dan unduhan laporan internal |
+| Administrator Windows | [Instalasi evaluasi Windows](WINDOWS.md) | Paket EXE lokal dan batas penggunaannya |
 | Administrator server | [Operasional](OPERATIONS.md) | Instalasi, upgrade, pemeriksaan database, dan penanganan kegagalan |
 | Administrator dan tim uji | [Kesiapan Pilot](PILOT-READINESS.md) | Pemeriksaan lingkungan, daftar skenario UAT, dan dasar keputusan uji terbatas |
 | Administrator database | [Pemulihan](RECOVERY.md) | Uji restore PostgreSQL serta verifikasi bukti terenkripsi |
