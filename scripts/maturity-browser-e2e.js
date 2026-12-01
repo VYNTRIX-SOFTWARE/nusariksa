@@ -1,6 +1,7 @@
 // Chromium E2E for the single-tenant internal maturity maker-checker workflow.
 // No browser-testing dependency: use Chrome DevTools Protocol on Node 24.
 import assert from 'node:assert/strict';
+import {launchDesktop,stopDesktop,checkDesktopDownloads,checkDesktopIsolation,checkDesktopTls} from './desktop-webview-e2e.js';
 import {spawn,spawnSync} from 'node:child_process';
 import {once} from 'node:events';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
@@ -247,8 +248,8 @@ async function seed(db){
     });
   return {password,assessmentId:assessment.id,generalAssessmentId:generalAssessment.id,domains};
 }
-async function runBrowser(base,db,fixture){
-  const browser=await launchChromium();
+async function runBrowser(base,db,fixture,desktopOptions){
+  const browser=desktopOptions?await launchDesktop(base,{Cdp,waitFor,delay,openPort,...desktopOptions}):await launchChromium();
   const c=browser.cdp;
   const evalJs=js=>c.evaluate(js);
   const until=(js,label)=>c.until(js,label);
@@ -286,7 +287,8 @@ async function runBrowser(base,db,fixture){
     await until("document.getElementById('login-screen') && !document.getElementById('login-screen').hidden",'logout');
   }
   try{
-    await c.command('Page.navigate',{url:base+'/'});
+    if(desktopOptions)await checkDesktopIsolation(browser,base);
+    else await c.command('Page.navigate',{url:base+'/'});
     // A real first-use flow: admin invitation, user activation, role assignment, first PADK form.
     // Password is masked by default and user can toggle visibility without submitting.
     await until("document.getElementById('login-screen') && !document.getElementById('login-screen').hidden",
@@ -527,6 +529,7 @@ async function runBrowser(base,db,fixture){
     const vendorStart=new Date(Date.now()-60*86400000).toISOString().slice(0,10);
     const vendorReviewStart=new Date(Date.now()-30*86400000).toISOString().slice(0,10);
     const vendorEnd=new Date(Date.now()+20*86400000).toISOString().slice(0,10);
+    await until("!document.getElementById('ti-vendors-save').disabled",'vendor creation finished');
     await evalJs("document.getElementById('ti-vendors-add-contract').click()");
     await until("document.getElementById('ti-vendors-contract-dialog').open",'vendor contract dialog');
     assert.equal(await evalJs("document.getElementById('ti-vendor-contract-code').value"),'AUTO');
@@ -550,6 +553,7 @@ async function runBrowser(base,db,fixture){
     assert.equal(contractRow.rowCount,1);
     assert.equal(contractRow.rows[0].vendor_id,vendorRow.rows[0].id);
     assert.equal(Number(contractRow.rows[0].sla_uptime_target),99.5);
+    await until("!document.getElementById('ti-vendors-contract-save').disabled",'contract creation finished');
     await evalJs("document.getElementById('ti-vendors-add-review').click()");
     await until("document.getElementById('ti-vendors-review-dialog').open",'service review dialog');
     await evalJs("document.getElementById('ti-vendor-review-start').value="+
@@ -568,20 +572,28 @@ async function runBrowser(base,db,fixture){
     assert.equal(vendorReviews.rows[0].sla_result,'below_targets');
     await until("document.getElementById('ti-vendors-unevaluated-count').textContent==='0'",
       'vendor review removed from unevaluated count');
+    await until("!document.getElementById('ti-vendors-review-save').disabled && "+
+      "document.querySelector('#ti-vendors-alert-list button')",
+      'vendor review mutation and detail reload finished');
     await evalJs("document.querySelector('dialog.nr-record-detail-dialog[open]')?.close();"+
       "document.querySelector('#ti-vendors-alert-list button').click()");
     await until("document.querySelector('[data-record-detail-id=ti-vendors-detail]').open && "+
+      "!document.getElementById('ti-vendors-contract-detail').hidden && "+
+      "!document.getElementById('ti-vendors-edit-contract').hidden && "+
+      "!document.getElementById('ti-vendors-contract-save').disabled && "+
       "document.getElementById('ti-vendors-contract-values').textContent.includes('CTR-BROWSER-01')",
-      'alert deep-link opens vendor and contract detail');
+      'alert deep-link opens actionable vendor and contract detail');
     await evalJs("document.getElementById('ti-vendors-edit-contract').click()");
     await until("document.getElementById('ti-vendors-contract-dialog').open",'end contract dialog');
     await evalJs("document.getElementById('ti-vendor-contract-status').value='ended';"+
       "document.getElementById('ti-vendors-contract-form').requestSubmit()");
     await until("document.getElementById('ti-vendors-contract-values').textContent.includes('Diakhiri')",
       'vendor contract ended');
+    await until("!document.getElementById('ti-vendors-archive-contract').disabled",'contract update finished');
     await evalJs("window.confirm=()=>true;document.getElementById('ti-vendors-archive-contract').click()");
     await until("document.getElementById('ti-vendors-contract-values').textContent.includes('Diarsipkan')",
       'vendor contract archive retains reviews');
+    await until("!document.getElementById('ti-vendors-archive').disabled",'contract archival finished');
     await evalJs("window.confirm=()=>true;document.getElementById('ti-vendors-archive').click()");
     await until("document.getElementById('ti-vendors-detail-values').textContent.includes('Diarsipkan')",
       'vendor archived with contracts and reviews');
@@ -644,6 +656,7 @@ async function runBrowser(base,db,fixture){
     assert.ok(assetId);
     assert.equal(await evalJs("document.getElementById('ti-assets-detail-summary').textContent.includes('Server Browser Uji')"),true);
     assert.equal(await evalJs("document.querySelector('#ti-assets-list .asset-record-action').textContent.includes('Lihat rincian')"),true);
+    await until("!document.getElementById('ti-assets-save').disabled",'asset creation finished');
     await evalJs("document.getElementById('ti-assets-edit').click()");
     await until("document.getElementById('ti-assets-dialog').open",'asset editing form');
     await evalJs("document.getElementById('ti-asset-owner').value='Tim Sistem Informasi';"+
@@ -651,6 +664,7 @@ async function runBrowser(base,db,fixture){
     await until("document.getElementById('ti-assets-detail-values').textContent.includes('Tim Sistem Informasi')",
       'asset edit persisted in browser');
     assert.equal((await db.query('SELECT revision,owner_name FROM ti_assets WHERE id=$1',[assetId])).rows[0].revision,2);
+    await until("!document.getElementById('ti-assets-archive').disabled",'asset update finished');
     await evalJs("window.confirm=()=>true;document.getElementById('ti-assets-archive').click()");
     await until("document.getElementById('ti-assets-detail-values').textContent.includes('Diarsipkan')",
       'asset archived without deletion');
@@ -746,6 +760,7 @@ async function runBrowser(base,db,fixture){
     assert.equal(await evalJs("document.getElementById('ti-risks-detail-summary').textContent.includes('Gangguan server saat transaksi')"),true);
     assert.equal(await evalJs("document.getElementById('ti-risks-detail-values').textContent.includes('Penanganan dan PIC')"),true);
     assert.equal(await evalJs("document.querySelector('#ti-risks-list .risk-record-action').textContent.includes('Lihat penilaian')"),true);
+    await until("!document.getElementById('ti-risks-save').disabled",'risk creation finished');
     await evalJs("document.getElementById('ti-risks-edit').click()");
     await until("document.getElementById('ti-risks-dialog').open",'risk edit dialog');
     await evalJs("document.getElementById('ti-risk-mitigation').value='Pengujian backup dan prosedur restore rutin.';"+
@@ -802,6 +817,10 @@ async function runBrowser(base,db,fixture){
     assert.equal(findingRow.rows[0].risk_id,riskRow.rows[0].id);
     assert.equal(await evalJs("document.getElementById('ti-findings-detail-summary').textContent.includes('Perbaikan prosedur pemulihan CBS')"),true);
     assert.equal(await evalJs("document.querySelectorAll('#ti-findings-ready-checklist .finding-check-ready').length"),3);
+    // Detail is rendered before its history request completes; the save handler remains busy
+    // until that request finishes. Wait for the real actionable state, not a fixed delay.
+    await until("!document.getElementById('ti-findings-submit').hidden && !document.getElementById('ti-findings-submit').disabled",
+      'finding submission enabled after save and history load');
     assert.equal(await evalJs("document.getElementById('ti-findings-submit').disabled"),false);
     assert.equal(await evalJs("document.querySelector('#ti-findings-list .finding-record .ti-finding-open')!==null"),true);
     await evalJs("window.confirm=()=>true;document.getElementById('ti-findings-submit').click()");
@@ -848,6 +867,7 @@ async function runBrowser(base,db,fixture){
     assert.equal(incident.rows[0].asset_id,riskAsset);
     assert.equal(incident.rows[0].risk_id,riskRow.rows[0].id);
     assert.equal(incident.rows[0].status,'reported');
+    await until("!document.getElementById('ti-incidents-timeline-save').disabled",'incident creation finished');
     await evalJs("document.getElementById('ti-incidents-note-type').value='CONTAINMENT';"+
       "document.getElementById('ti-incidents-note').value='Koneksi remote diputus sementara untuk investigasi gangguan CBS.';"+
       "document.getElementById('ti-incidents-timeline-form').requestSubmit()");
@@ -855,12 +875,14 @@ async function runBrowser(base,db,fixture){
       'immutable incident containment chronology');
     assert.equal((await db.query('SELECT count(*)::int AS n FROM ti_incident_events WHERE incident_id=$1',
       [incident.rows[0].id])).rows[0].n,2);
+    await until("!document.getElementById('ti-incidents-save').disabled",'incident mutation finished');
     await evalJs("document.getElementById('ti-incidents-edit').click()");
     await until("document.getElementById('ti-incidents-dialog').open",'investigate incident');
     await evalJs("document.getElementById('ti-incident-status').value='investigating';"+
       "document.getElementById('ti-incidents-form').requestSubmit()");
     await until("document.getElementById('ti-incidents-detail-values').textContent.includes('Investigasi')",
       'investigation persisted');
+    await until("!document.getElementById('ti-incidents-save').disabled",'incident mutation finished');
     await evalJs("document.getElementById('ti-incidents-edit').click()");
     await until("document.getElementById('ti-incidents-dialog').open",'resolve incident');
     await evalJs("document.getElementById('ti-incident-root-cause').value='Layanan database gagal menjalankan koneksi';"+
@@ -869,12 +891,14 @@ async function runBrowser(base,db,fixture){
       "document.getElementById('ti-incidents-form').requestSubmit()");
     await until("document.getElementById('ti-incidents-detail-values').textContent.includes('Dipulihkan')",
       'resolution with root cause persisted');
+    await until("!document.getElementById('ti-incidents-save').disabled",'incident mutation finished');
     await evalJs("document.getElementById('ti-incidents-edit').click()");
     await until("document.getElementById('ti-incidents-dialog').open",'close incident');
     await evalJs("document.getElementById('ti-incident-status').value='closed';"+
       "document.getElementById('ti-incidents-form').requestSubmit()");
     await until("document.getElementById('ti-incidents-detail-values').textContent.includes('Ditutup')",
       'incident closed with audit');
+    await until("!document.getElementById('ti-incidents-archive').disabled",'incident close finished');
     await evalJs("window.confirm=()=>true;document.getElementById('ti-incidents-archive').click()");
     await until("document.getElementById('ti-incidents-overview').textContent.includes('Diarsipkan')",
       'incident overview available after archival');
@@ -910,6 +934,7 @@ async function runBrowser(base,db,fixture){
       "document.getElementById('ti-risks-detail-summary').textContent.includes('RSK-E2E-01')",
       'risk detail reopened from center');
 
+    await until("!document.getElementById('ti-risks-archive').disabled",'risk action available');
     await evalJs("window.confirm=()=>true;document.getElementById('ti-risks-archive').click()");
     await until("document.getElementById('ti-risks-detail-values').textContent.includes('Diarsipkan')",
       'risk archived with history');
@@ -1157,6 +1182,7 @@ async function runBrowser(base,db,fixture){
     assert.equal(workpaper.hasDraftMark,true);
     assert.equal(workpaper.partial,true);
     assert.equal(workpaper.hasEvidenceSha,true);
+    if(desktopOptions)await checkDesktopDownloads(browser,{waitFor});
     // MVP usability: progress reflects saved rank+reason, navigate pending and protect unsaved edits.
     assert.equal(await evalJs("document.getElementById('pdk-indicator-progress').value"),1);
     assert.equal(await evalJs("document.getElementById('pdk-guide-rank').dataset.state"),'done');
@@ -1265,8 +1291,8 @@ async function runBrowser(base,db,fixture){
     await until("!!document.querySelector('#ti-findings-list .ti-finding-open')",
       'pending finding appears in review list');
     await evalJs("document.querySelector('#ti-findings-list .ti-finding-open').click()");
-    await until("!document.getElementById('ti-findings-review-form').hidden",
-      'separate reviewer has verification form');
+    await until("!document.getElementById('ti-findings-review-form').hidden && !document.getElementById('ti-findings-review-save').disabled",
+      'separate reviewer has actionable verification form');
     assert.equal(await evalJs("document.getElementById('ti-findings-review-decision').value"),'');
     assert.equal(await evalJs("document.getElementById('ti-findings-edit').hidden"),true);
     await evalJs("document.getElementById('ti-findings-review-decision').value='verify';"+
@@ -1504,23 +1530,36 @@ async function runBrowser(base,db,fixture){
     await evalJs("document.getElementById('mfa-login-code').value="+JSON.stringify(codes[0])+";"+
       "document.getElementById('mfa-login-form').requestSubmit()");
     await until("!document.getElementById('app-screen').hidden",'recovery login accepted');
-    console.log('Browser E2E PASS: vendor contracts/SLA, findings maker-checker, incidents, TI, PADK, MFA');
+    console.log((desktopOptions?'WebView2':'Browser')+' E2E PASS: vendor contracts/SLA, findings maker-checker, incidents, TI, PADK, MFA');
   }finally{
-    await stopChromium(browser);
+    if(desktopOptions)await stopDesktop(browser);else await stopChromium(browser);
   }
 }
 async function main(){
+  const desktop=process.env.NR_DESKTOP_E2E_EXE;
+  if(desktop&&(process.platform!=='win32'||process.env.GITHUB_ACTIONS!=='true'))throw new Error('Desktop E2E requires a disposable Windows CI runner.');
+  const phase=process.env.NR_DESKTOP_TLS_PHASE;
+  if(phase){
+    assert.ok(desktop && process.env.NR_DESKTOP_E2E_STANDARD_USER==='1' && ['untrusted','trusted','removed'].includes(phase),'Invalid TLS CI phase');
+    if(phase!=='untrusted'){
+      await checkDesktopTls({exe:desktop,Cdp,waitFor,delay,openPort},phase);
+      return;
+    }
+  }
+  if(desktop)assert.equal(phase,'untrusted','Full desktop E2E requires the untrusted TLS phase');
   if(!process.env.DATABASE_URL)throw new Error('DATABASE_URL wajib untuk browser E2E.');
   const pool=createPool();
   let client,server;
+  let fixtureReady=!desktop;
   try{
     await runMigrations(pool);
     client=await pool.connect();
     await client.query('BEGIN');
     const fixture=await seed(client);
-    const port=await openPort();
+    const port=desktop?3000:await openPort();
     const origin='http://localhost:'+port;
     server=createServer({
+      checkReadiness:async()=>fixtureReady&&(await client.query('SELECT 1')).rowCount===1,
       authDb:client,appOrigin:origin,
       catalogHandlers:{assign:(db,args)=>assignCatalogInTransaction(db,args)},
       startAssessment:(db,args)=>startAssessmentInTransaction(db,args),
@@ -1608,11 +1647,12 @@ async function main(){
       },
     });
     server.listen(port,'127.0.0.1');await once(server,'listening');
-    await runBrowser(origin,client,fixture);
+    await runBrowser(origin,client,fixture,desktop?{exe:desktop,enableReady:()=>{fixtureReady=true;}}:undefined);
+    if(desktop)await checkDesktopTls({exe:desktop,Cdp,waitFor,delay,openPort},phase);
   }finally{
     if(server){server.close();await once(server,'close');}
     if(client){await client.query('ROLLBACK').catch(()=>{});client.release();}
     await pool.end();
   }
 }
-main().catch(error=>{console.error(error);process.exitCode=1;});
+main().then(()=>{console.log('PASS: fixture completed including cleanup');}).catch(error=>{console.error(error);process.exitCode=1;});

@@ -28,12 +28,20 @@ RestartApplications=no
 [Files]
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 [Icons]
-Name: "{autoprograms}\NusaRiksa"; Filename: "http://localhost:3000"
-Name: "{autodesktop}\NusaRiksa"; Filename: "http://localhost:3000"
+Name: "{autoprograms}\NusaRiksa"; Filename: "{app}\NusaRiksa.exe"
+Name: "{autodesktop}\NusaRiksa"; Filename: "{app}\NusaRiksa.exe"
 [Code]
 var ProvisionFailed: Boolean;
 function InitializeSetup(): Boolean;
+var RuntimeVersion: String;
 begin
+  if not RegQueryStringValue(HKLM32, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', RuntimeVersion) then
+    RuntimeVersion := '';
+  if (RuntimeVersion = '') or (RuntimeVersion = '0.0.0.0') then begin
+    SuppressibleMsgBox('Microsoft Edge WebView2 Evergreen Runtime (per-machine) diperlukan sebelum memasang paket evaluasi.', mbError, MB_OK, IDOK);
+    Result := False;
+    exit;
+  end;
   Result := not DirExists(ExpandConstant('{commonappdata}\NusaRiksa'))
     and not DirExists(ExpandConstant('{autopf}\NusaRiksa'))
     and not RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\NusaRiksa-Database')
