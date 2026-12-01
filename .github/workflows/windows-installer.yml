@@ -8,11 +8,20 @@ permissions:
 jobs:
   evaluation:
     runs-on: windows-2025
-    timeout-minutes: 35
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Verifikasi commit dan tree pengujian
+        shell: pwsh
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          $actual = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $actual -ne $env:EXPECTED_SHA) { throw 'Unexpected checkout SHA' }
+          git rev-parse HEAD 'HEAD^{tree}'
       - name: Periksa sintaks skrip
         shell: pwsh
         run: |
@@ -22,6 +31,22 @@ jobs:
             [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors)
             if ($errors.Count) { throw "Invalid PowerShell: $($_.Name): $errors" }
           }
+      - name: Siapkan Rust dan validasi lockfile
+        shell: pwsh
+        working-directory: desktop
+        run: |
+          rustup show
+          if (-not (Test-Path Cargo.lock)) { throw 'Committed Cargo.lock is required.' }
+          cargo metadata --locked --format-version 1 --no-deps | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'Cargo.lock invalid.' }
+      - name: Audit advisori dependensi Rust
+        shell: pwsh
+        working-directory: desktop
+        run: |
+          cargo install cargo-audit --version 0.23.0 --locked
+          if ($LASTEXITCODE -ne 0) { throw 'cargo-audit installation failed.' }
+          cargo audit --file Cargo.lock
+          if ($LASTEXITCODE -ne 0) { throw 'Rust dependency audit failed.' }
       - name: Bangun installer evaluasi
         shell: powershell
         run: .\installer\windows\build.ps1 -EvaluationBuild
@@ -38,3 +63,13 @@ jobs:
             dist/NusaRiksa-source.zip
           if-no-files-found: error
           retention-days: 7
+      - name: Unduh ulang artefak evaluasi
+        uses: actions/download-artifact@v4
+        with:
+          name: nusariksa-windows-evaluation
+          path: ${{ runner.temp }}/nusariksa-artifact-inspection
+      - name: Inspeksi artefak yang diunduh
+        shell: powershell
+        env:
+          INSPECTION_DIR: ${{ runner.temp }}/nusariksa-artifact-inspection
+        run: .\installer\windows\verify-artifact.ps1 -ArtifactDirectory $env:INSPECTION_DIR

@@ -75,6 +75,13 @@ try {
         Run (Join-Path $stage 'runtime\node.exe') @('scripts/check-node-runtime.js')
         Run (Join-Path $stage 'runtime\npm.cmd') @('ci','--ignore-scripts','--omit=dev')
     } finally { Pop-Location }
+    $desktop = Join-Path $root 'desktop'
+    Push-Location $desktop
+    try {
+        Run 'cargo' @('test','--locked','--target','x86_64-pc-windows-msvc')
+        Run 'cargo' @('build','--release','--locked','--target','x86_64-pc-windows-msvc')
+    } finally { Pop-Location }
+    Copy-Item (Join-Path $desktop 'target\x86_64-pc-windows-msvc\release\NusaRiksa.exe') (Join-Path $stage 'NusaRiksa.exe')
     $iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue
     $compiler = if ($iscc) { $iscc.Source } else { Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Inno Setup 6\ISCC.exe' }
     if (-not (Test-Path -LiteralPath $compiler -PathType Leaf)) { throw 'Inno Setup 6 compiler required.' }
@@ -87,9 +94,11 @@ try {
     Run $compiler @("/DStageDir=$stage","/DOutputPath=$out",(Join-Path $PSScriptRoot 'nusariksa.iss'))
     $exe = Join-Path $out 'NusaRiksa-Setup-x64-evaluation.exe'
     if (-not (Test-Path -LiteralPath $exe)) { throw 'Installer missing.' }
-    $sum = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash.ToLowerInvariant()
-    [IO.File]::WriteAllText((Join-Path $out 'SHA256SUMS.txt'),($sum + '  NusaRiksa-Setup-x64-evaluation.exe' + [Environment]::NewLine))
     Run 'git' @('-C',$root,'archive','--format=zip','--output',(Join-Path $out 'NusaRiksa-source.zip'),'HEAD')
+    $sums = foreach ($name in @('NusaRiksa-Setup-x64-evaluation.exe','NusaRiksa-source.zip')) {
+        (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $out $name)).Hash.ToLowerInvariant() + '  ' + $name
+    }
+    [IO.File]::WriteAllLines((Join-Path $out 'SHA256SUMS.txt'),[string[]]$sums,(New-Object Text.UTF8Encoding($false)))
 } finally {
     Remove-Item -LiteralPath $work -Recurse -Force
 }

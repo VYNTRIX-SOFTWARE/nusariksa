@@ -36,6 +36,169 @@ foreach ($port in @($AppPort,$DbPort)) {
     $listeners = @(Get-NetTCPConnection -State Listen -LocalPort $port)
     if ($listeners.Count -lt 1 -or @($listeners | Where-Object LocalAddress -ne '127.0.0.1').Count -gt 0) { throw 'Unexpected listener.' }
 }
+# Bind the installed executable to the binary built from this checkout.
+$builtDesktop = Join-Path (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path 'desktop\target\x86_64-pc-windows-msvc\release\NusaRiksa.exe'
+$installedDesktop = Join-Path $AppRoot 'NusaRiksa.exe'
+if ((Get-FileHash -LiteralPath $builtDesktop -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $installedDesktop -Algorithm SHA256).Hash) { throw 'Installed desktop binary differs from build.' }
+Write-Output ('PASS: installed desktop SHA-256 matches build: ' + (Get-FileHash -LiteralPath $installedDesktop -Algorithm SHA256).Hash.ToLowerInvariant())
+# Verify an actual desktop window can be opened before uninstall.
+$desktop = Start-Process -FilePath (Join-Path $AppRoot 'NusaRiksa.exe') -PassThru
+try {
+    $opened = $false
+    for ($i = 0; $i -lt 30; $i++) {
+        $desktop.Refresh()
+        if ($desktop.HasExited) { throw 'Desktop terminated unexpectedly.' }
+        if ($desktop.MainWindowHandle -ne 0 -and $desktop.MainWindowTitle -like 'NusaRiksa*') { $opened = $true; break }
+        Start-Sleep -Seconds 1
+    }
+    if (-not $opened) { throw 'Desktop window did not open.' }
+    Write-Output 'PASS: native desktop window startup.'
+} finally {
+    if (-not $desktop.HasExited) {
+        [void]$desktop.CloseMainWindow()
+        if (-not $desktop.WaitForExit(10000)) {
+            Stop-Process -Id $desktop.Id -Force
+            throw 'Desktop did not close cleanly.'
+        }
+    }
+}
+# Reuse the existing synthetic business browser scenarios through the installed Tauri executable.
+if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Desktop fixture smoke requires a disposable CI runner.' }
+$adminEnv = Join-Path $DataRoot 'admin\provision.env'
+$owner = @(Get-Content -LiteralPath $adminEnv | Where-Object { $_.StartsWith('NR_OWNER_URL=') })
+if ($owner.Count -ne 1) { throw 'Test database configuration invalid.' }
+# WebView2 150+ ignores process-local debugging switches for elevated hosts.
+# Keep installer/service checks elevated, but run the exact installed EXE as a fresh standard user.
+# Never change machine debugging policy or downgrade the WebView2 runtime.
+$fixtureName = 'nrci-' + [Guid]::NewGuid().ToString('N').Substring(0,12)
+$scratch = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) $fixtureName
+$fixtureUser = $null
+$rootCert = $null
+$rootPath = $null
+$databaseUrl = $owner[0].Substring('NR_OWNER_URL='.Length)
+try {
+    Stop-Service -Name $AppService
+    (Get-Service -Name $AppService).WaitForStatus('Stopped',[TimeSpan]::FromSeconds(40))
+    $password = ConvertTo-SecureString ('Nr!a9' + (New-Random 32)) -AsPlainText -Force
+    $fixtureUser = New-LocalUser -Name $fixtureName -Password $password -Description 'Disposable NusaRiksa synthetic CI test'
+    $sid = $fixtureUser.SID.Value
+    $users = Get-LocalGroup -SID 'S-1-5-32-545'
+    if (-not @(Get-LocalGroupMember -Group $users | Where-Object { $_.SID.Value -eq $sid }).Count) {
+        Add-LocalGroupMember -Group $users -Member $fixtureUser
+    }
+    New-Item -ItemType Directory -Path $scratch | Out-Null
+    Invoke-Checked 'icacls.exe' @($scratch,'/inheritance:r','/grant:r','*S-1-5-18:(OI)(CI)F','*S-1-5-32-544:(OI)(CI)F',('*'+$sid+':(OI)(CI)RX')) | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $scratch 'output') | Out-Null
+    Grant-Path (Join-Path $scratch 'output') ('*'+$sid) '(OI)(CI)M'
+    Write-PrivateText (Join-Path $scratch 'database.url') $databaseUrl
+    Write-PrivateText (Join-Path $scratch 'user.sid') $sid
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'desktop-smoke-user.ps1') -Destination (Join-Path $scratch 'run.ps1')
+    # Generate an administrator-owned, one-day CA and one loopback leaf.
+    # Never import certificates supplied by the standard user or modify trust policy.
+    $tls = Join-Path $scratch 'tls'
+    New-Item -ItemType Directory -Path $tls | Out-Null
+    $openssl = Join-Path $env:ProgramFiles 'Git\usr\bin\openssl.exe'
+    function Invoke-FixtureOpenSsl([string[]]$OpenSslArgs) {
+        $ErrorActionPreference = 'Continue'
+        $null = & $openssl @OpenSslArgs 2>&1
+        if ($LASTEXITCODE -ne 0) { throw ('TLS fixture OpenSSL failed: ' + $OpenSslArgs[0] + ' exit=' + $LASTEXITCODE) }
+    }
+    $ca = Join-Path $tls 'root.pem'
+    $caKey = Join-Path $tls 'root.key'
+    $leafKey = Join-Path $tls 'leaf.key'
+    $leafCsr = Join-Path $tls 'leaf.csr'
+    $leaf = Join-Path $tls 'leaf.pem'
+    $ext = Join-Path $tls 'leaf.ext'
+    $der = Join-Path $tls 'root.cer'
+    Invoke-FixtureOpenSsl @('req','-x509','-newkey','rsa:2048','-nodes','-keyout',$caKey,'-out',$ca,'-days','1','-subj',('/CN=NusaRiksa-CI-'+$fixtureName),'-addext','basicConstraints=critical,CA:TRUE,pathlen:0','-addext','keyUsage=critical,keyCertSign,cRLSign')
+    Invoke-FixtureOpenSsl @('req','-newkey','rsa:2048','-nodes','-keyout',$leafKey,'-out',$leafCsr,'-subj','/CN=127.0.0.1')
+    Write-PrivateText $ext ([string]::Join([Environment]::NewLine,@('basicConstraints=critical,CA:FALSE','keyUsage=critical,digitalSignature,keyEncipherment','extendedKeyUsage=serverAuth','subjectAltName=IP:127.0.0.1','')))
+    Invoke-FixtureOpenSsl @('x509','-req','-in',$leafCsr,'-CA',$ca,'-CAkey',$caKey,'-CAcreateserial','-out',$leaf,'-days','1','-extfile',$ext)
+    Invoke-FixtureOpenSsl @('x509','-in',$ca,'-outform','DER','-out',$der)
+    Remove-Item -LiteralPath $caKey,$leafCsr,$ext,(Join-Path $tls 'root.srl') -Force
+    $rootCert = [Security.Cryptography.X509Certificates.X509Certificate2]::new($der)
+    $candidatePath = 'Cert:\LocalMachine\Root\' + $rootCert.Thumbprint
+    if (Test-Path -LiteralPath $candidatePath) { throw 'Unexpected pre-existing fixture trust.' }
+    $rootPath = $candidatePath
+    $credential = [System.Management.Automation.PSCredential]::new(($env:COMPUTERNAME+'\'+$fixtureName),$password)
+    $shell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    function Invoke-StandardDesktopPhase([string]$Phase) {
+        $launchArgs = '-NoProfile -NonInteractive -File "' + (Join-Path $scratch 'run.ps1') + '" -Scratch "' + $scratch + '" -Phase ' + $Phase
+        $process = Start-Process -FilePath $shell -ArgumentList $launchArgs -Credential $credential -LoadUserProfile -WorkingDirectory $scratch -PassThru
+        # Retain the process handle before waiting; otherwise ExitCode may be null.
+        [void]$process.Handle
+        if (-not $process.WaitForExit(1200000)) {
+            & taskkill.exe /PID $process.Id /T /F | Out-Null
+            throw ('Standard-user desktop E2E exceeded its time budget: ' + $Phase)
+        }
+        $log = Join-Path $scratch ('output\e2e-' + $Phase + '.log')
+        if (-not (Test-Path -LiteralPath $log)) { throw ('Standard-user E2E produced no log: ' + $Phase) }
+        $safeLog = [IO.File]::ReadAllText($log).Replace($databaseUrl,'[fixture database URL]')
+        $databasePassword = ([Uri]$databaseUrl).UserInfo.Split(':',2)[1]
+        if ($databasePassword) { $safeLog = $safeLog.Replace($databasePassword,'[fixture credential]') }
+        Write-Output $safeLog
+        $shellCode = $process.ExitCode
+        $process.Dispose()
+        $resultPath = Join-Path $scratch ('output\result-' + $Phase + '.json')
+        if ($null -eq $shellCode) { throw ('Standard-user shell exit code unavailable: ' + $Phase) }
+        Write-Output ('Standard-user shell exit code: ' + $shellCode)
+        if ($shellCode -ne 0) { throw ('Standard-user desktop E2E failed: ' + $Phase + ' exit=' + $shellCode) }
+        if (-not (Test-Path -LiteralPath $resultPath)) { throw ('Missing fixture result: ' + $Phase) }
+        $result = Get-Content -LiteralPath $resultPath -Raw | ConvertFrom-Json
+        if ($result.phase -cne $Phase -or $result.userSid -cne $sid -or $null -eq $result.nodeExitCode -or $result.nodeExitCode -ne 0) {
+            throw ('Invalid fixture result: ' + $Phase)
+        }
+        if ($safeLog -notmatch '(?m)^PASS: fixture completed including cleanup\s*$') { throw ('Missing completion marker: ' + $Phase) }
+        Write-Output ('PASS: standard-user phase completed: ' + $Phase)
+    }
+    Invoke-StandardDesktopPhase 'untrusted'
+    Remove-Item -LiteralPath (Join-Path $scratch 'database.url') -Force
+    $store = [Security.Cryptography.X509Certificates.X509Store]::new('Root','LocalMachine')
+    try {
+        $store.Open([Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
+        $store.Add($rootCert)
+    } finally { $store.Dispose() }
+    if (-not (Test-Path -LiteralPath $rootPath)) { throw 'TLS fixture CA import failed.' }
+    Write-Output ('PASS: temporary machine CA installed: ' + $rootCert.Thumbprint)
+    Invoke-StandardDesktopPhase 'trusted'
+    Remove-Item -LiteralPath $rootPath -Force
+    if (Test-Path -LiteralPath $rootPath) { throw 'TLS fixture CA removal failed.' }
+    Write-Output 'PASS: temporary machine CA removed.'
+    Invoke-StandardDesktopPhase 'removed'
+} finally {
+    try {
+        if ($rootPath -and (Test-Path -LiteralPath $rootPath)) {
+            Remove-Item -LiteralPath $rootPath -Force
+            if (Test-Path -LiteralPath $rootPath) { throw 'Temporary TLS root remained in trust store.' }
+        }
+        if ($rootCert) { $rootCert.Dispose() }
+    } finally {
+      try {
+        if ($fixtureUser) {
+            $fixtureIdentity = $env:COMPUTERNAME+'\'+$fixtureName
+            Get-Process -IncludeUserName -ErrorAction SilentlyContinue | Where-Object { $_.UserName -eq $fixtureIdentity } | Stop-Process -Force -ErrorAction SilentlyContinue
+            try {
+                $profile = Get-CimInstance Win32_UserProfile -Filter ("SID='"+$fixtureUser.SID.Value+"'")
+                if ($profile) {
+                    for ($i = 0; $profile.Loaded -and $i -lt 15; $i++) {
+                        Start-Sleep -Seconds 1
+                        $profile = Get-CimInstance Win32_UserProfile -Filter ("SID='"+$fixtureUser.SID.Value+"'")
+                        if (-not $profile) { break }
+                    }
+                    if ($profile) { $profile | Remove-CimInstance }
+                }
+            } finally { Remove-LocalUser -SID $fixtureUser.SID }
+        }
+    } finally {
+        try {
+            if (Test-Path -LiteralPath $scratch) { Remove-Item -LiteralPath $scratch -Recurse -Force }
+        } finally {
+            Start-Service -Name $AppService
+            Wait-Ready
+        }
+      }
+    }
+}
 $keys = Join-Path $DataRoot 'config\application.env'
 $before = (Get-FileHash -LiteralPath $keys).Hash
 Restart-Service -Name $AppService

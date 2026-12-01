@@ -1,0 +1,12 @@
+{
+  "identifier": "connection-only",
+  "description": "Hanya konfigurasi koneksi lokal yang dapat meminta operasi native.",
+  "windows": [
+    "connection"
+  ],
+  "local": true,
+  "permissions": [
+    "allow-saved-origin",
+    "allow-connect-server"
+  ]
+}
