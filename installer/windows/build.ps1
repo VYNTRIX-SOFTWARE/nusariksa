@@ -62,7 +62,7 @@ try {
     New-Item -ItemType Directory -Path (Join-Path $stage 'services'),(Join-Path $stage 'application'),(Join-Path $stage 'tools') | Out-Null
     Fetch $lock.winsw (Join-Path $stage 'services\NusaRiksa-Application.exe')
     Copy-Item (Join-Path $PSScriptRoot 'WinSW-LICENSE.txt') (Join-Path $stage 'services\LICENSE.txt')
-    foreach ($name in @('dependencies.json','install.ps1','uninstall.ps1','common.ps1','bootstrap.ps1')) {
+    foreach ($name in @('dependencies.json','install.ps1','uninstall.ps1','common.ps1','bootstrap.ps1','bootstrap-wizard.ps1','configure-server.ps1','server-firewall.ps1')) {
         Copy-Item (Join-Path $PSScriptRoot $name) (Join-Path $stage 'tools')
     }
     $app = Join-Path $stage 'application'

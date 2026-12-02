@@ -103,3 +103,20 @@ test('initial setup rejects weak passwords and invalid institution names', async
   await assert.rejects(bootstrapInstitution(fakePool, { ...setup, institutionName: '' }), /Invalid initial setup/);
   await assert.rejects(bootstrapInstitution(fakePool, { ...setup, institutionKind: 'UNKNOWN' }), /Invalid initial setup/);
 });
+
+
+test('authorization failure before commit rolls back initial setup', {
+  skip: !process.env.DATABASE_URL,
+}, async () => {
+  const pool = createPool();
+  try {
+    await runMigrations(pool);
+    let checks = 0;
+    await assert.rejects(bootstrapInstitution(pool, setup, {authorize: () => {
+      if (++checks === 2) throw new Error('setup authorization expired');
+    }}), /setup authorization expired/);
+    assert.equal(checks, 2);
+    const result = await pool.query('SELECT (SELECT count(*)::int FROM institutions) AS institutions, (SELECT count(*)::int FROM users) AS users');
+    assert.deepEqual(result.rows[0], {institutions: 0, users: 0});
+  } finally { await pool.end(); }
+});

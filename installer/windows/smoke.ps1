@@ -55,11 +55,26 @@ try {
     Write-Output 'PASS: native desktop window startup.'
 } finally {
     if (-not $desktop.HasExited) {
-        [void]$desktop.CloseMainWindow()
-        if (-not $desktop.WaitForExit(10000)) {
-            Stop-Process -Id $desktop.Id -Force
+        # A visible HWND may appear before WebView2 initialization completes.
+        # Wait for a responsive connection window before posting WM_CLOSE.
+        [void]$desktop.Handle
+        $sent = $false
+        for ($attempt = 0; $attempt -lt 30; $attempt++) {
+            $desktop.Refresh()
+            if ($desktop.HasExited) { break }
+            if ($desktop.MainWindowHandle -ne 0 -and $desktop.Responding) {
+                $sent = $desktop.CloseMainWindow()
+                if ($sent) { break }
+            }
+            Start-Sleep -Seconds 1
+        }
+        if (-not $sent -or -not $desktop.WaitForExit(30000) -or $desktop.ExitCode -ne 0) {
+            $desktop.Refresh()
+            Write-Output ('Desktop close diagnostic: sent=' + $sent + ' exited=' + $desktop.HasExited)
+            if (-not $desktop.HasExited) { Stop-Process -Id $desktop.Id -Force }
             throw 'Desktop did not close cleanly.'
         }
+        Write-Output 'PASS: native desktop closed cleanly.'
     }
 }
 # Reuse the existing synthetic business browser scenarios through the installed Tauri executable.
@@ -165,6 +180,9 @@ try {
     if (Test-Path -LiteralPath $rootPath) { throw 'TLS fixture CA removal failed.' }
     Write-Output 'PASS: temporary machine CA removed.'
     Invoke-StandardDesktopPhase 'removed'
+    Start-Service -Name $AppService
+    Wait-Ready
+    & (Join-Path $PSScriptRoot 'server-configuration-smoke.ps1') -Scratch $scratch -OnLanReady { Invoke-StandardDesktopPhase 'lan' }
 } finally {
     try {
         if ($rootPath -and (Test-Path -LiteralPath $rootPath)) {
@@ -200,14 +218,17 @@ try {
     }
 }
 $keys = Join-Path $DataRoot 'config\application.env'
+$serverConfig = Join-Path $DataRoot 'config\server.json'
+if ((Get-Content -LiteralPath $serverConfig -Raw) -cne '{"mode":"local"}') { throw 'Unexpected default server configuration.' }
 $before = (Get-FileHash -LiteralPath $keys).Hash
+$configBefore = (Get-FileHash -LiteralPath $serverConfig).Hash
 Restart-Service -Name $AppService
 Wait-Ready
-if ((Get-FileHash -LiteralPath $keys).Hash -ne $before) { throw 'Config changed after restart.' }
+if ((Get-FileHash -LiteralPath $keys).Hash -ne $before -or (Get-FileHash -LiteralPath $serverConfig).Hash -ne $configBefore) { throw 'Config changed after restart.' }
 $p = Start-Process -FilePath (Join-Path $AppRoot 'unins000.exe') -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
 if ($p.ExitCode -ne 0) { throw 'Uninstall failed.' }
 if (Get-Service $AppService,$DbService -ErrorAction SilentlyContinue) { throw 'Services remain.' }
-if (-not (Test-Path -LiteralPath (Join-Path $DataRoot 'database\PG_VERSION')) -or (Get-FileHash -LiteralPath $keys).Hash -ne $before) { throw 'Data or keys lost.' }
+if (-not (Test-Path -LiteralPath (Join-Path $DataRoot 'database\PG_VERSION')) -or (Get-FileHash -LiteralPath $keys).Hash -ne $before -or (Get-FileHash -LiteralPath $serverConfig).Hash -ne $configBefore) { throw 'Data, keys or server configuration lost.' }
 foreach ($old in $prior) {
     if ((Get-Service -Name $old.Name).Status -ne $old.Status) { throw 'Existing PostgreSQL service changed.' }
 }

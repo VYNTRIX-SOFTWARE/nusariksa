@@ -76,3 +76,39 @@ function Wait-Ready {
     }
     throw ('Aplikasi belum siap. Readiness: ' + $last)
 }
+
+# PowerShell 5.1 coerces a plain $null to an empty .NET string.
+# Preserve a genuine null backup argument; the transaction has its own backup.
+function Replace-ConfigurationFile([string]$Source,[string]$Destination) {
+    Assert-NotLink $Source
+    Assert-NotLink $Destination
+    if ([IO.Path]::GetDirectoryName($Source) -ine [IO.Path]::GetDirectoryName($Destination)) {
+        throw 'Configuration replacement requires the same directory.'
+    }
+    $originalAcl = Get-Acl -LiteralPath $Destination
+    $expectedPolicy = Get-ConfigurationFileAccessPolicy $Destination
+    # Both paths are inside the same protected directory. Copy the target's
+    # access policy before replacement and explicitly restore it afterward.
+    Set-Acl -LiteralPath $Source -AclObject $originalAcl
+    [IO.File]::Replace($Source,$Destination,[System.Management.Automation.Language.NullString]::Value)
+    Set-Acl -LiteralPath $Destination -AclObject $originalAcl
+    if ((Get-ConfigurationFileAccessPolicy $Destination) -cne $expectedPolicy) {
+        throw 'Configuration replacement changed file access policy.'
+    }
+}
+
+# Compare owner, group, inheritance protection and ordered effective DACL ACEs.
+# SDDL serialization may differ in automatic-inheritance metadata without
+# changing these security properties.
+function Get-ConfigurationFileAccessPolicy([string]$Path) {
+    $acl = Get-Acl -LiteralPath $Path
+    $sidType = [Security.Principal.SecurityIdentifier]
+    $rules = @($acl.GetAccessRules($true,$true,$sidType) | ForEach-Object {
+        [ordered]@{sid=$_.IdentityReference.Value; rights=[int]$_.FileSystemRights;
+            type=[int]$_.AccessControlType; inheritance=[int]$_.InheritanceFlags;
+            propagation=[int]$_.PropagationFlags; inherited=$_.IsInherited}
+    })
+    return ([ordered]@{owner=$acl.GetOwner($sidType).Value; group=$acl.GetGroup($sidType).Value;
+        protected=$acl.AreAccessRulesProtected; canonical=$acl.AreAccessRulesCanonical; rules=$rules} | ConvertTo-Json -Depth 5 -Compress)
+}
+

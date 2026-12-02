@@ -224,3 +224,27 @@ export async function checkDesktopTls(options,phase){
     finally{if(server){const closed=once(server,'close');server.close();server.closeAllConnections();await closed;}}
   }
 }
+
+export async function checkDesktopLan(options){
+  assert.equal(process.env.GITHUB_ACTIONS,'true');
+  const origin=process.env.NR_DESKTOP_LAN_ORIGIN;
+  const url=new URL(origin);
+  assert.equal(url.protocol,'https:');assert.equal(url.origin,origin);
+  assert.match(url.hostname,/^(?:10\.|192\.168\.|172\.(?:1[6-9]|2[0-9]|3[01])\.)/);
+  let browser;
+  try{
+    browser=await launch(options);
+    const c=await connect(browser,origin);
+    await c.until("document.getElementById('login-screen') && !document.getElementById('login-screen').hidden",'installed LAN login page');
+    await checkDesktopIsolation(browser,origin);
+    await c.evaluate("document.getElementById('login-email').value='windows-setup-ci@example.test';"+
+      "document.getElementById('login-password').value='Windows-setup-fixture-only-2026';"+
+      "document.getElementById('login-form').requestSubmit()");
+    await c.until("document.getElementById('app-screen') && !document.getElementById('app-screen').hidden",'installed LAN administrator login');
+    assert.equal(await c.evaluate("fetch('/auth/session').then(r=>r.status)"),200);
+    await c.evaluate("document.getElementById('logout-button').click()");
+    await c.until("document.getElementById('login-screen') && !document.getElementById('login-screen').hidden",'installed LAN logout');
+    assert.equal(await c.evaluate("fetch('/auth/session').then(r=>r.status)"),401);
+    console.log('WebView2 PASS: installed Windows HTTPS service, standard-user TLS trust, login/session/logout via runtime role.');
+  }finally{if(browser)await stopDesktop(browser);}
+}

@@ -1,7 +1,7 @@
 // Chromium E2E for the single-tenant internal maturity maker-checker workflow.
 // No browser-testing dependency: use Chrome DevTools Protocol on Node 24.
 import assert from 'node:assert/strict';
-import {launchDesktop,stopDesktop,checkDesktopDownloads,checkDesktopIsolation,checkDesktopTls} from './desktop-webview-e2e.js';
+import {launchDesktop,stopDesktop,checkDesktopDownloads,checkDesktopIsolation,checkDesktopTls,checkDesktopLan} from './desktop-webview-e2e.js';
 import {spawn,spawnSync} from 'node:child_process';
 import {once} from 'node:events';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
@@ -1540,7 +1540,11 @@ async function main(){
   if(desktop&&(process.platform!=='win32'||process.env.GITHUB_ACTIONS!=='true'))throw new Error('Desktop E2E requires a disposable Windows CI runner.');
   const phase=process.env.NR_DESKTOP_TLS_PHASE;
   if(phase){
-    assert.ok(desktop && process.env.NR_DESKTOP_E2E_STANDARD_USER==='1' && ['untrusted','trusted','removed'].includes(phase),'Invalid TLS CI phase');
+    assert.ok(desktop && process.env.NR_DESKTOP_E2E_STANDARD_USER==='1' && ['untrusted','trusted','removed','lan'].includes(phase),'Invalid TLS CI phase');
+    if(phase==='lan'){
+      await checkDesktopLan({exe:desktop,Cdp,waitFor,delay,openPort});
+      return;
+    }
     if(phase!=='untrusted'){
       await checkDesktopTls({exe:desktop,Cdp,waitFor,delay,openPort},phase);
       return;
