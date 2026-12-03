@@ -1,7 +1,7 @@
 # CI-only: execute the installed desktop and synthetic fixture under a disposable standard user.
 param(
     [Parameter(Mandatory=$true)][string]$Scratch,
-    [Parameter(Mandatory=$true)][ValidateSet('untrusted','trusted','removed')][string]$Phase
+    [Parameter(Mandatory=$true)][ValidateSet('untrusted','trusted','removed','lan')][string]$Phase
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -35,6 +35,18 @@ try {
     }
     $env:NR_DESKTOP_TLS_DIR = Join-Path $Scratch 'tls'
     $env:NR_DESKTOP_TLS_PHASE = $Phase
+    if ($Phase -eq 'lan') {
+        $env:NR_DESKTOP_LAN_ORIGIN = [IO.File]::ReadAllText((Join-Path $Scratch 'lan-origin.txt')).Trim()
+        # The actual standard user must not be able to read protected server files.
+        $protected = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'NusaRiksa\config\gateway-key.pem'
+        $denied = $false
+        try {
+            $stream = [IO.File]::OpenRead($protected)
+            $stream.Dispose()
+        } catch [UnauthorizedAccessException] { $denied = $true }
+        if (-not $denied) { throw 'Standard user can read protected TLS key.' }
+        Add-Content -LiteralPath $log -Encoding UTF8 -Value 'PASS: standard user denied protected TLS key.'
+    }
     $env:NR_DESKTOP_E2E_EXE = Join-Path $appRoot 'NusaRiksa.exe'
     $env:NR_DESKTOP_E2E_STANDARD_USER = '1'
     $runtimeRoot = Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Microsoft\EdgeWebView\Application'

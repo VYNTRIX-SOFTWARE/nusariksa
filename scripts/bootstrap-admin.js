@@ -1,12 +1,13 @@
 import { createPool } from '../apps/api/src/database.js';
 import { runMigrations } from '../apps/api/src/migrations.js';
-import { bootstrapInstitution } from '../apps/api/src/bootstrap.js';
+import { bootstrapInstitution, bootstrapWithSetupAuthorization } from '../apps/api/src/bootstrap.js';
+import { issueSetupAuthorization } from '../apps/api/src/setup-authorization.js';
 
 function readOptions(args) {
   const options = {};
   for (let index = 0; index < args.length; index += 2) {
     const key = args[index];
-    if (!['--name', '--kind', '--email'].includes(key) || options[key]
+    if (!['--name', '--kind', '--email', '--confirm-setup'].includes(key) || options[key]
       || typeof args[index + 1] !== 'string' || args[index + 1].startsWith('--')) {
       throw new Error('Usage: npm run admin:bootstrap -- --name "Nama BPR" --kind BPR --email admin@example.test');
     }
@@ -15,6 +16,7 @@ function readOptions(args) {
   if (!options['--name'] || !options['--kind'] || !options['--email']) {
     throw new Error('Institution name, kind and email are required');
   }
+  if (options['--confirm-setup'] !== undefined && options['--confirm-setup'] !== 'yes') throw new Error('Invalid confirmation mode');
   return options;
 }
 
@@ -61,12 +63,25 @@ try {
 
   pool = createPool();
   await runMigrations(pool);
-  const result = await bootstrapInstitution(pool, {
+  const setup = {
     institutionName: options['--name'],
     institutionKind: options['--kind'],
     email: options['--email'],
     password,
-  });
+  };
+  let result;
+  if (options['--confirm-setup'] === 'yes') {
+    const authorization = issueSetupAuthorization();
+    try {
+      // Local interactive confirmation, not an independent authentication factor.
+      // OS administrator access remains the trust boundary.
+      console.log('Kode konfirmasi penyiapan lokal (maks. 10 menit): ' + authorization.code);
+      const code = await readPassword('Ketik kode konfirmasi (tidak ditampilkan): ');
+      result = await bootstrapWithSetupAuthorization(pool, setup, authorization, code);
+    } finally { authorization.revoke(); }
+  } else {
+    result = await bootstrapInstitution(pool, setup);
+  }
   console.log('Initial administrator created:', result.email);
 } catch (error) {
   console.error('Initial setup failed:', error.message);

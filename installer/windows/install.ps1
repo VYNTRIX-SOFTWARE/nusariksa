@@ -85,11 +85,12 @@ try {
     }
     if ($provisionExit -ne 0) { throw 'Database provisioning failed.' }
     Set-InstallStage 'configure-application'
+    Write-PrivateText (Join-Path $config 'server.json') '{"mode":"local"}'
     $appEnv = Join-Path $config 'application.env'
     $keyring = '{"v1":"' + $evidence + '"}'
     Write-PrivateText $appEnv (@("DATABASE_URL=$runtimeUrl","APP_ORIGIN=http://localhost:$AppPort","PORT=$AppPort",("EVIDENCE_KEYRING='" + $keyring + "'"),'EVIDENCE_ACTIVE_KEY_ID=v1',"MFA_ENCRYPTION_KEY=$mfa") -join [Environment]::NewLine)
     $exeXml = [Security.SecurityElement]::Escape($Node)
-    $argsXml = [Security.SecurityElement]::Escape(('--env-file="' + $appEnv + '" "' + (Join-Path $Application 'apps\api\src\server.js') + '"'))
+    $argsXml = [Security.SecurityElement]::Escape(('--env-file="' + $appEnv + '" "' + (Join-Path $Application 'scripts\windows-application.js') + '"'))
     $workXml = [Security.SecurityElement]::Escape($Application)
     $logXml = [Security.SecurityElement]::Escape($logs)
     $xml = @"

@@ -15,9 +15,10 @@ function validateSetup({ institutionName, institutionKind, email, password }) {
 }
 
 // Use only with a trusted local PostgreSQL connection and an open transaction.
-export async function initializeInstitutionInTransaction(client, setup) {
+export async function initializeInstitutionInTransaction(client, setup, {authorize = () => {}} = {}) {
   const { name, institutionKind, email, password } = validateSetup(setup);
   await client.query('SELECT pg_advisory_xact_lock(8472932)');
+  authorize();
   const existing = await client.query(
     'SELECT (SELECT count(*)::int FROM institutions) AS institutions, ' +
     '(SELECT count(*)::int FROM users) AS users',
@@ -51,12 +52,14 @@ export async function initializeInstitutionInTransaction(client, setup) {
   return { userId, email, institutionName: name, institutionKind };
 }
 
-export async function bootstrapInstitution(pool, setup) {
+export async function bootstrapInstitution(pool, setup, {authorize = () => {}} = {}) {
   validateSetup(setup);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const result = await initializeInstitutionInTransaction(client, setup);
+    const result = await initializeInstitutionInTransaction(client, setup, {authorize});
+    // Recheck the authorization under the same transaction before committing.
+    authorize();
     await client.query('COMMIT');
     return result;
   } catch (error) {
@@ -64,5 +67,18 @@ export async function bootstrapInstitution(pool, setup) {
     throw error;
   } finally {
     client.release();
+  }
+}
+
+// The reservation is process-local. PostgreSQL still serializes all bootstrap
+// attempts, including existing CLI invocations and other processes.
+export async function bootstrapWithSetupAuthorization(pool, setup, authorization, code) {
+  const reservation = authorization.reserve(code);
+  try {
+    const result = await bootstrapInstitution(pool, setup, {authorize: reservation.authorize});
+    reservation.committed();
+    return result;
+  } finally {
+    reservation.release();
   }
 }

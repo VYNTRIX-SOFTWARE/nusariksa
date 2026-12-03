@@ -5,6 +5,7 @@ on:
   pull_request:
 permissions:
   contents: read
+  actions: read
 jobs:
   evaluation:
     runs-on: windows-2025
@@ -31,6 +32,9 @@ jobs:
             [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors)
             if ($errors.Count) { throw "Invalid PowerShell: $($_.Name): $errors" }
           }
+      - name: Uji penggantian konfigurasi Windows PowerShell
+        shell: powershell
+        run: .\installer\windows\configuration-file-smoke.ps1
       - name: Siapkan Rust dan validasi lockfile
         shell: pwsh
         working-directory: desktop
@@ -54,6 +58,7 @@ jobs:
         shell: powershell
         run: .\installer\windows\smoke.ps1
       - name: Simpan artefak evaluasi
+        id: evaluation_upload
         uses: actions/upload-artifact@v4
         with:
           name: nusariksa-windows-evaluation
@@ -63,11 +68,42 @@ jobs:
             dist/NusaRiksa-source.zip
           if-no-files-found: error
           retention-days: 7
+      - name: Verifikasi metadata artefak yang baru diunggah
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.evaluation_upload.outputs.artifact-id }}
+          ARTIFACT_DIGEST: ${{ steps.evaluation_upload.outputs.artifact-digest }}
+        run: |
+          if ($env:ARTIFACT_ID -notmatch '^[0-9]+$' -or $env:ARTIFACT_DIGEST -notmatch '^[a-f0-9]{64}$') { throw 'Invalid artifact upload outputs.' }
+          $visible = $false
+          for ($attempt = 1; $attempt -le 8; $attempt++) {
+            try {
+              $metadata = Invoke-RestMethod -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/$env:ARTIFACT_ID" -Headers @{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json';'X-GitHub-Api-Version'='2022-11-28'} -TimeoutSec 15
+            } catch {
+              $status = [int]$_.Exception.Response.StatusCode
+              if ($status -notin @(404,429,500,502,503,504)) { throw }
+              if ($attempt -eq 8) { throw 'Artifact metadata not visible within bounded retry budget.' }
+              Start-Sleep -Seconds ([Math]::Min(2 * $attempt, 10))
+              continue
+            }
+            if ([string]$metadata.id -ne $env:ARTIFACT_ID -or
+                [string]$metadata.workflow_run.id -ne $env:GITHUB_RUN_ID -or
+                $metadata.name -cne 'nusariksa-windows-evaluation' -or
+                $metadata.expired -ne $false -or
+                $metadata.digest -cne ('sha256:' + $env:ARTIFACT_DIGEST)) { throw 'Unexpected artifact metadata.' }
+            $visible = $true
+            Write-Output ("PASS: exact uploaded artifact metadata ID=" + $env:ARTIFACT_ID)
+            break
+          }
+          if (-not $visible) { throw 'Artifact metadata unavailable.' }
       - name: Unduh ulang artefak evaluasi
         uses: actions/download-artifact@v4
         with:
-          name: nusariksa-windows-evaluation
+          artifact-ids: ${{ steps.evaluation_upload.outputs.artifact-id }}
           path: ${{ runner.temp }}/nusariksa-artifact-inspection
+          # ID selection otherwise extracts into a named subdirectory.
+          merge-multiple: true
       - name: Inspeksi artefak yang diunduh
         shell: powershell
         env:

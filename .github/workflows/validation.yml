@@ -61,6 +61,23 @@ jobs:
         run: npm run db:status
       - name: Jalankan pemeriksaan
         run: npm run check
+      - name: Uji konkurensi bootstrap pada database CI terisolasi
+        env:
+          NR_SETUP_CI: '1'
+        run: |
+          PGPASSWORD=temporary-test-password createdb -h 127.0.0.1 -U nusariksa --maintenance-db=postgres nusariksa_setup_ci
+          DATABASE_URL=postgresql://nusariksa:temporary-test-password@127.0.0.1:5432/nusariksa_setup_ci node scripts/setup-authorization-ci.js
+      - name: Uji konkurensi bootstrap lintas proses OS
+        env:
+          NR_SETUP_CI: '1'
+        run: |
+          PGPASSWORD=temporary-test-password createdb -h 127.0.0.1 -U nusariksa --maintenance-db=postgres nusariksa_setup_os_ci
+          DATABASE_URL=postgresql://nusariksa:temporary-test-password@127.0.0.1:5432/nusariksa_setup_os_ci node scripts/setup-os-race-ci.js
+      - name: Uji identitas TLS gateway dengan sertifikat sintetis
+        run: node scripts/gateway-identity-ci.js
+      - name: Uji gateway HTTPS aktual dan autentikasi pada fixture terisolasi
+        run: |
+          DATABASE_URL=postgresql://nusariksa:temporary-test-password@127.0.0.1:5432/nusariksa_setup_ci node scripts/lan-gateway-ci.js
       - name: Periksa konfigurasi pilot pada database uji
         env:
           APP_ORIGIN: http://127.0.0.1:3000

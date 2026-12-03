@@ -31,7 +31,11 @@ import { createRolesHandler } from './roles-http.js';
 import { createUserAccountsHandler } from './users-http.js';
 import { serveWebAsset } from './web-assets.js';
 
-export function createServer({
+export function createServer(options = {}) {
+  return createHttpServer(createRequestHandler(options));
+}
+
+export function createRequestHandler({
   checkReadiness = async () => false,
   authDb = null,
   appOrigin = null,
@@ -120,7 +124,7 @@ export function createServer({
   const handleAccounts = createUserAccountsHandler({
     db: authDb, appOrigin, createUser, activateUser, disableUser, listUsers,
   });
-  return createHttpServer(async (request, response) => {
+  return async (request, response) => {
     response.setHeader('Content-Type', 'application/json; charset=utf-8');
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('X-Content-Type-Options', 'nosniff');
@@ -406,7 +410,7 @@ export function createServer({
 
     response.writeHead(404);
     response.end(JSON.stringify({ error: 'Not found' }));
-  });
+  };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
