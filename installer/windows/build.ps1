@@ -61,6 +61,17 @@ try {
     Expand-PostgresRuntime $pgZip (Join-Path $stage 'postgresql')
     New-Item -ItemType Directory -Path (Join-Path $stage 'services'),(Join-Path $stage 'application'),(Join-Path $stage 'tools') | Out-Null
     Fetch $lock.winsw (Join-Path $stage 'services\NusaRiksa-Application.exe')
+    $webviewInstaller = Join-Path $stage 'MicrosoftEdgeWebView2RuntimeInstallerX64.exe'
+    Fetch $lock.webview2 $webviewInstaller
+    $signature = Get-AuthenticodeSignature -LiteralPath $webviewInstaller
+    if ($signature.Status -ne 'Valid' -or -not $signature.SignerCertificate -or
+        $signature.SignerCertificate.Subject -notmatch '(^|,\s*)CN=Microsoft Corporation(,|$)') {
+        throw 'WebView2 installer publisher signature is not valid.'
+    }
+    Write-Output ('Verified WebView2 offline installer: ' + $lock.webview2.version + ' SHA256=' + $lock.webview2.sha256)
+    foreach ($mode in @('standalone','server','client')) {
+        [IO.File]::WriteAllText((Join-Path $stage ('mode-' + $mode + '.txt')),$mode,(New-Object Text.UTF8Encoding($false)))
+    }
     Copy-Item (Join-Path $PSScriptRoot 'WinSW-LICENSE.txt') (Join-Path $stage 'services\LICENSE.txt')
     foreach ($name in @('dependencies.json','install.ps1','uninstall.ps1','common.ps1','bootstrap.ps1','bootstrap-wizard.ps1','configure-server.ps1','server-firewall.ps1')) {
         Copy-Item (Join-Path $PSScriptRoot $name) (Join-Path $stage 'tools')
@@ -91,7 +102,7 @@ try {
         $_.FullName.Length -ge 240 -or ($installRoot.Length + $_.FullName.Length - $stage.Length) -ge 240
     } | Select-Object -First 5)
     if ($tooLong.Count) { throw ('Installer path budget exceeded: ' + (($tooLong | ForEach-Object { $_.FullName.Substring($stage.Length) }) -join ', ')) }
-    Run $compiler @("/DStageDir=$stage","/DOutputPath=$out",(Join-Path $PSScriptRoot 'nusariksa.iss'))
+    Run $compiler @("/DStageDir=$stage","/DOutputPath=$out",("/DWebView2Sha256=" + $lock.webview2.sha256),(Join-Path $PSScriptRoot 'nusariksa.iss'))
     $exe = Join-Path $out 'NusaRiksa-Setup-x64-evaluation.exe'
     if (-not (Test-Path -LiteralPath $exe)) { throw 'Installer missing.' }
     Run 'git' @('-C',$root,'archive','--format=zip','--output',(Join-Path $out 'NusaRiksa-source.zip'),'HEAD')

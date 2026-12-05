@@ -227,6 +227,16 @@ Wait-Ready
 if ((Get-FileHash -LiteralPath $keys).Hash -ne $before -or (Get-FileHash -LiteralPath $serverConfig).Hash -ne $configBefore) { throw 'Config changed after restart.' }
 $p = Start-Process -FilePath (Join-Path $AppRoot 'unins000.exe') -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
 if ($p.ExitCode -ne 0) { throw 'Uninstall failed.' }
+for ($attempt = 0; $attempt -lt 30 -and (Test-Path -LiteralPath $AppRoot); $attempt++) {
+    Start-Sleep -Seconds 1
+}
+if (Test-Path -LiteralPath $AppRoot) {
+    Assert-NotLink $AppRoot
+    Get-ChildItem -LiteralPath $AppRoot -Force -Recurse |
+        Select-Object -First 40 |
+        ForEach-Object { Write-Output ('Remaining program entry: ' + $_.FullName.Substring($AppRoot.Length + 1)) }
+    throw 'Standalone program directory remains.'
+}
 if (Get-Service $AppService,$DbService -ErrorAction SilentlyContinue) { throw 'Services remain.' }
 if (-not (Test-Path -LiteralPath (Join-Path $DataRoot 'database\PG_VERSION')) -or (Get-FileHash -LiteralPath $keys).Hash -ne $before -or (Get-FileHash -LiteralPath $serverConfig).Hash -ne $configBefore) { throw 'Data, keys or server configuration lost.' }
 foreach ($old in $prior) {

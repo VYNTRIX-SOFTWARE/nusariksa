@@ -2,6 +2,15 @@
 . (Join-Path $PSScriptRoot 'server-firewall.ps1')
 Assert-Admin
 Assert-NotLink $AppRoot
+# WinSW's XML is generated at install time, not tracked by Inno Setup.
+# Only remove that exact program-side file after verifying service ownership.
+$wrapperDirectory = Split-Path -Parent $Wrapper
+Assert-NotLink $wrapperDirectory
+$wrapperConfig = [IO.Path]::ChangeExtension($Wrapper,'.xml')
+if (Test-Path -LiteralPath $wrapperConfig) {
+    Assert-NotLink $wrapperConfig
+    if (-not (Test-Path -LiteralPath $wrapperConfig -PathType Leaf)) { throw 'Unexpected service configuration path.' }
+}
 $config = Join-Path $DataRoot 'config'
 $lock = $null
 try {
@@ -16,6 +25,19 @@ try {
     Remove-OwnedService $AppService $Wrapper
     Remove-OwnedRule
     Remove-OwnedService $DbService (Join-Path $PgBin 'pg_ctl.exe')
+    # A successful sc delete can mark a service for deletion before it disappears.
+    # Do not remove its generated configuration until the service is gone.
+    for ($attempt = 0; $attempt -lt 30; $attempt++) {
+        if (-not (Get-Service -Name $AppService,$DbService -ErrorAction SilentlyContinue)) { break }
+        Start-Sleep -Seconds 1
+    }
+    if (Get-Service -Name $AppService,$DbService -ErrorAction SilentlyContinue) { throw 'Services still present after removal.' }
+    if (Test-Path -LiteralPath $wrapperConfig) {
+        Assert-NotLink $wrapperConfig
+        if (-not (Test-Path -LiteralPath $wrapperConfig -PathType Leaf)) { throw 'Unexpected service configuration path.' }
+        Remove-Item -LiteralPath $wrapperConfig -Force
+        if (Test-Path -LiteralPath $wrapperConfig) { throw 'Generated service configuration remains.' }
+    }
 } finally {
     if ($lock) { $lock.Dispose() }
 }

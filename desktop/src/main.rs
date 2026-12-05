@@ -44,6 +44,34 @@ fn canonical_origin(raw: &str) -> Result<Url, String> {
     Ok(url)
 }
 
+fn installed_client() -> Result<bool, String> {
+    let exe = std::env::current_exe().map_err(|_| "Lokasi aplikasi tidak diketahui.".to_owned())?;
+    let marker = exe.parent().ok_or("Lokasi aplikasi tidak diketahui.")?.join("installation-mode.txt");
+    match fs::read_to_string(marker) {
+        Ok(mode) => match mode.as_str() {
+            "client" => Ok(true),
+            "standalone" | "server" => Ok(false),
+            _ => Err("Jenis instalasi tidak valid.".into()),
+        },
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(_) => Err("Jenis instalasi tidak dapat dibaca.".into()),
+    }
+}
+
+fn origin_for_mode(raw: &str, client: bool) -> Result<Url, String> {
+    let origin = canonical_origin(raw)?;
+    if client && origin.scheme() != "https" {
+        return Err("Client memerlukan alamat HTTPS server lembaga.".into());
+    }
+    Ok(origin)
+}
+
+#[tauri::command]
+fn client_installation(window: WebviewWindow) -> Result<bool, String> {
+    require_connection(&window)?;
+    installed_client()
+}
+
 fn allowed_navigation(target: &Url, origin: &Url) -> bool {
     target.origin() == origin.origin()
         && target.scheme() == origin.scheme()
@@ -81,13 +109,14 @@ fn config_path(app: &AppHandle) -> Result<PathBuf, String> {
 #[tauri::command]
 fn saved_origin(window: WebviewWindow, app: AppHandle) -> Result<String, String> {
     require_connection(&window)?;
+    let client = installed_client()?;
     let path = config_path(&app)?;
     match fs::metadata(&path) {
         Ok(meta) if meta.len() <= 512 => {
             let raw = fs::read_to_string(path).map_err(|_| "Konfigurasi tidak dapat dibaca.".to_owned())?;
-            canonical_origin(&raw).map(|url| url.origin().ascii_serialization())
+            origin_for_mode(&raw, client).map(|url| url.origin().ascii_serialization())
         }
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(LOCAL.into()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(if client { String::new() } else { LOCAL.into() }),
         _ => Err("Konfigurasi koneksi tidak valid.".into()),
     }
 }
@@ -122,7 +151,7 @@ async fn probe(origin: &Url) -> Result<(), String> {
 #[tauri::command]
 async fn connect_server(window: WebviewWindow, app: AppHandle, address: String) -> Result<(), String> {
     require_connection(&window)?;
-    let origin = canonical_origin(&address)?;
+    let origin = origin_for_mode(&address, installed_client()?)?;
     if CONNECTING.swap(true, Ordering::AcqRel) {
         return Err("Pemeriksaan koneksi sedang berlangsung.".into());
     }
@@ -184,7 +213,7 @@ fn main() {
                 .build()?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![saved_origin, connect_server])
+        .invoke_handler(tauri::generate_handler![saved_origin, connect_server, client_installation])
         .run(tauri::generate_context!())
         .expect("NusaRiksa Desktop could not start");
 }
@@ -206,6 +235,13 @@ mod tests {
         ] {
             assert!(canonical_origin(raw).is_err(), "{raw}");
         }
+    }
+    #[test]
+    fn client_requires_https() {
+        assert!(origin_for_mode(LOCAL, true).is_err());
+        assert!(origin_for_mode(LOCAL, false).is_ok());
+        assert!(origin_for_mode("https://bank.example.test:8443", true).is_ok());
+        assert!(origin_for_mode("http://192.168.1.2:3000", true).is_err());
     }
     #[test]
     fn navigation_and_download_policy() {

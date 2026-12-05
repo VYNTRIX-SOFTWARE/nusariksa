@@ -17,5 +17,12 @@
     "url": "https://github.com/winsw/winsw/releases/download/v2.14.0/WinSW.NET462.exe",
     "sha256": "5099b87c7b2d8ec6441adc477aa9d82aa3cee132b6dd69f95682212ac3b61654",
     "provenance": "https://api.github.com/repos/winsw/winsw/releases/tags/v2.14.0"
+  },
+  "webview2": {
+    "version": "157.0.4341.60",
+    "url": "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/52cfd0a8-f256-48d4-9b18-467f2b3cda78/MicrosoftEdgeWebView2RuntimeInstallerX64.exe",
+    "sha256": "d3cbe8fedb104282d745fff106993efead51ae94f5595a4e75804446a974f9c3",
+    "provenance": "https://github.com/microsoft/winget-pkgs/blob/master/manifests/m/Microsoft/EdgeWebView2Runtime/157.0.4341.60/Microsoft.EdgeWebView2Runtime.installer.yaml",
+    "publisherChecksumVerified": false
   }
 }
