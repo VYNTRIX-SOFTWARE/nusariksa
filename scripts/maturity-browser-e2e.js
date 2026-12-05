@@ -703,6 +703,8 @@ async function runBrowser(base,db,fixture,desktopOptions){
     assert.equal(await evalJs("document.getElementById('ti-risk-reference-panel').hidden"),true);
     assert.equal((await db.query("SELECT count(*)::int AS n FROM ti_risk_reference_register")).rows[0].n,40);
     assert.equal((await db.query("SELECT count(*)::int AS n FROM ti_risks")).rows[0].n,0);
+    // Exercise the actual discard decision, rather than racing the global auto-accept observer.
+    await evalJs("window.__nrActionDialogObserver.disconnect()");
     await evalJs("document.querySelector('#ti-risk-starting-list .risk-starting-item button').click()");
     await until("document.getElementById('ti-risks-dialog').open",
       'starter entry opens an unscored record');
@@ -713,14 +715,24 @@ async function runBrowser(base,db,fixture,desktopOptions){
     assert.equal(await evalJs("document.getElementById('ti-risk-pic').value"),'');
     assert.equal(await evalJs("document.getElementById('ti-risk-due-date').value"),'');
     await evalJs("document.getElementById('ti-risks-cancel').click()");
+    await until("document.getElementById('nr-action-dialog')?.open",'risk draft discard confirmation');
+    assert.equal(await evalJs("document.getElementById('ti-risks-dialog').open"),true);
+    await evalJs("document.getElementById('nr-action-accept').click()");
+    await until("!document.getElementById('nr-action-dialog') && "+
+      "!document.getElementById('ti-risks-dialog').open",'risk draft discarded and dialogs closed');
     assert.equal((await db.query("SELECT count(*)::int AS n FROM ti_risks")).rows[0].n,0);
+    await evalJs("window.__nrActionDialogObserver.observe(document.body,{childList:true,subtree:true})");
     await evalJs("document.getElementById('ti-risks-show-references').click()");
     await until("!document.getElementById('ti-risk-reference-panel').hidden",
       'reference catalog opened');
     assert.equal(await evalJs("document.querySelectorAll('#ti-risk-reference-list .risk-reference-item').length"),40);
     await evalJs("document.getElementById('ti-risks-show-register').click()");
 
-    await until("!document.getElementById('ti-risks-create').hidden && "+
+    await until("!document.getElementById('ti-risks-register-panel').hidden && "+
+      "document.getElementById('ti-risk-reference-panel').hidden && "+
+      "!document.getElementById('ti-risks-dialog').open && !document.getElementById('nr-action-dialog') && "+
+      "!document.getElementById('ti-risks-create').hidden && "+
+      "!document.getElementById('ti-risks-create').disabled && "+
       "[...document.querySelectorAll('#ti-risk-asset-id option')].some(x=>x.value==="+
       JSON.stringify(riskAsset)+")",'risk form loads real active assets');
     await evalJs("document.querySelectorAll('dialog.nr-record-detail-dialog[open]').forEach(d=>d.close());"+
