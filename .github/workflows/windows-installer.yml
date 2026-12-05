@@ -54,6 +54,9 @@ jobs:
       - name: Bangun installer evaluasi
         shell: powershell
         run: .\installer\windows\build.ps1 -EvaluationBuild
+      - name: Uji pemisahan mode Client dan Server
+        shell: powershell
+        run: .\installer\windows\installation-modes-smoke.ps1
       - name: Uji instalasi dan penghapusan
         shell: powershell
         run: .\installer\windows\smoke.ps1

@@ -7,6 +7,7 @@
   "local": true,
   "permissions": [
     "allow-saved-origin",
-    "allow-connect-server"
+    "allow-connect-server",
+    "allow-client-installation"
   ]
 }
