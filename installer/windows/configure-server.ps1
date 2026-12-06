@@ -156,9 +156,18 @@ if ($PSCmdlet.ParameterSetName -eq 'Recover') {
     return
 }
 if (Test-Path -LiteralPath $Pending) { throw 'Transaksi sebelumnya belum selesai. Periksa dan gunakan -Recover; jangan hapus data.' }
-$old = Get-CheckedConfiguration $ConfigRoot
-Assert-RuleScope $old
-Wait-ConfigurationReady $old
+$preflightStage = 'read-current-configuration'
+try {
+    $old = Get-CheckedConfiguration $ConfigRoot
+    $preflightStage = 'verify-current-firewall'
+    Assert-RuleScope $old
+    $preflightStage = 'verify-current-readiness'
+    Wait-ConfigurationReady $old
+} catch {
+    Write-Output ('Konfigurasi belum diubah; pemeriksaan awal gagal pada tahap: ' + $preflightStage)
+    Write-ConfigurationFailure $_ $preflightStage
+    throw
+}
 $mutated = $false
 $ownsPending = $false
 $stage = 'prepare'

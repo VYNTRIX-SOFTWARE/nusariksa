@@ -67,15 +67,38 @@ try {
     Write-PrivateText $json ($config | ConvertTo-Json -Compress)
     $messages = New-Object 'System.Collections.Generic.List[string]'
     $failed = $false
-    try { & $configure -ConfigFile $json -CertificateFile $leaf -PrivateKeyFile $key | ForEach-Object { $messages.Add([string]$_) } }
-    catch { $failed = $true }
-    $messages | Write-Output
-    if (-not $failed -or -not $messages.Contains('Konfigurasi baru gagal pada tahap: verify-readiness') -or
-        -not $messages.Contains('TLS trust validation rejected configuration.') -or
-        -not $messages.Contains('PASS: konfigurasi sebelumnya dipulihkan.')) {
+    try {
+        & $configure -ConfigFile $json -CertificateFile $leaf -PrivateKeyFile $key |
+            ForEach-Object {
+                $line = [string]$_
+                $messages.Add($line)
+                Write-Output $line
+            }
+    } catch {
+        $failed = $true
+        # Never print the raw exception message, arguments or contents of config/key files.
+        $record = $_
+        $exception = $record.Exception
+        while ($exception) {
+            Write-Output ('Untrusted LAN diagnostic: type=' + $exception.GetType().FullName +
+                ' HRESULT=' + $exception.HResult + ' line=' + $record.InvocationInfo.ScriptLineNumber)
+            if ($exception -is [Net.WebException]) {
+                Write-Output ('Untrusted LAN network status: ' + $exception.Status)
+            }
+            $exception = $exception.InnerException
+        }
+    }
+    $readinessFailure = $messages.Contains('Konfigurasi baru gagal pada tahap: verify-readiness')
+    $trustRejected = $messages.Contains('TLS trust validation rejected configuration.')
+    $rollbackReported = $messages.Contains('PASS: konfigurasi sebelumnya dipulihkan.')
+    Write-Output ('Untrusted LAN markers: failed=' + $failed + ' readiness=' + $readinessFailure +
+        ' trust=' + $trustRejected + ' rollback=' + $rollbackReported + ' messages=' + $messages.Count)
+    # Check the actual retained state independently of the expected diagnostic markers.
+    # A preflight rejection or missing marker is not accepted as a rollback pass.
+    Assert-Local
+    if (-not $failed -or -not $readinessFailure -or -not $trustRejected -or -not $rollbackReported) {
         throw 'Untrusted TLS did not trigger verified configuration rollback.'
     }
-    Assert-Local
     Write-Output 'PASS: untrusted LAN certificate rolled back to local mode.'
     $store = [Security.Cryptography.X509Certificates.X509Store]::new('Root','LocalMachine')
     try {
