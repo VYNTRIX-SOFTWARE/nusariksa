@@ -121,6 +121,20 @@ try {
     } finally { $env:NR_SETUP_CI = $oldSetup }
     Write-PrivateText (Join-Path $Scratch 'lan-origin.txt') $origin
     & $OnLanReady
+    $manager = Join-Path $AppRoot 'tools\manager.ps1'
+    $shell = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
+    $password = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((New-Random 32)))
+    try {
+        $password | & $shell -NoLogo -NoProfile -NonInteractive -File $manager -Action backup -PasswordFromStdin
+        if ($LASTEXITCODE -ne 0) { throw 'LAN backup failed.' }
+        $backup = Get-ChildItem -LiteralPath (Join-Path $DataRoot 'admin\backups') -Directory | Where-Object Name -match '^backup-' | Sort-Object Name -Descending | Select-Object -First 1
+        foreach ($name in @('gateway-chain.pem.enc','gateway-key.pem.enc')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $backup.FullName $name) -PathType Leaf)) { throw 'Encrypted TLS identity missing.' }
+        }
+        $password | & $shell -NoLogo -NoProfile -NonInteractive -File $manager -Action verify -PasswordFromStdin
+        if ($LASTEXITCODE -ne 0) { throw 'LAN backup verification failed.' }
+        Write-Output 'PASS: encrypted LAN TLS identity backup and verification.'
+    } finally { $password = $null }
     & $configure -Local
     Assert-Local
     # Simulate an interrupted prepared transaction with a stopped application.

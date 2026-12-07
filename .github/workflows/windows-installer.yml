@@ -35,6 +35,21 @@ jobs:
       - name: Uji penggantian konfigurasi Windows PowerShell
         shell: powershell
         run: .\installer\windows\configuration-file-smoke.ps1
+      - name: Siapkan Node untuk uji paket awal
+        id: package_node
+        shell: pwsh
+        run: |
+          $lock = Get-Content installer/windows/dependencies.json -Raw | ConvertFrom-Json
+          if ($lock.node.version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Invalid Node version.' }
+          "version=$($lock.node.version)" >> $env:GITHUB_OUTPUT
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ steps.package_node.outputs.version }}
+      - name: Uji paket backup dan stdin Windows
+        shell: powershell
+        run: |
+          $node = (Get-Command node.exe -ErrorAction Stop).Source
+          .\installer\windows\manager-package-smoke.ps1 -NodeExecutable $node -ApplicationRoot (Get-Location).Path
       - name: Siapkan Rust dan validasi lockfile
         shell: pwsh
         working-directory: desktop

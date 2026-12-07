@@ -9,6 +9,10 @@ publish = false
 name = "NusaRiksa"
 path = "src/main.rs"
 
+[[bin]]
+name = "NusaRiksaManager"
+path = "src/manager.rs"
+
 [build-dependencies]
 tauri-build = "=2.8.0"
 

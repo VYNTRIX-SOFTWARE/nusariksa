@@ -31,6 +31,7 @@ RestartApplications=no
 [Files]
 Source: "{#StageDir}\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"; Flags: dontcopy
 Source: "{#StageDir}\NusaRiksa.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: HasDesktop
+Source: "{#StageDir}\NusaRiksaManager.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: HasServer
 Source: "{#StageDir}\application\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\application\NOTICE.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\application\TRADEMARKS.md"; DestDir: "{app}"; Flags: ignoreversion
@@ -46,6 +47,7 @@ Source: "{#StageDir}\tools\*"; DestDir: "{app}\tools"; Flags: ignoreversion recu
 Root: HKLM64; Subkey: "Software\VYNTRIX\NusaRiksa"; ValueType: string; ValueName: "InstallMode"; ValueData: "{code:InstallModeValue}"; Flags: uninsdeletevalue uninsdeletekeyifempty
 [Icons]
 Name: "{autoprograms}\NusaRiksa"; Filename: "{app}\NusaRiksa.exe"; Check: HasDesktop
+Name: "{autoprograms}\NusaRiksa Manager"; Filename: "{app}\NusaRiksaManager.exe"; Check: HasServer
 Name: "{autodesktop}\NusaRiksa"; Filename: "{app}\NusaRiksa.exe"; Check: HasDesktop
 [Code]
 var
@@ -169,7 +171,7 @@ begin
     Result := 'Instalasi atau data NusaRiksa sebelumnya ditemukan.';
     exit;
   end;
-  if not HasDesktop() or RuntimeAvailable() then exit;
+  if RuntimeAvailable() then exit;
   ExtractTemporaryFile('MicrosoftEdgeWebView2RuntimeInstallerX64.exe');
   Installer := ExpandConstant('{tmp}\MicrosoftEdgeWebView2RuntimeInstallerX64.exe');
   if Lowercase(GetSHA256OfFile(Installer)) <> Lowercase('{#WebView2Sha256}') then begin

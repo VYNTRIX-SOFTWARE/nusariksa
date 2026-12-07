@@ -13,6 +13,7 @@ function Assert-Mode([string]$Mode) {
     if ((Get-ItemProperty -LiteralPath $registry).InstallMode -cne $Mode) { throw 'Incorrect registry mode.' }
 }
 function Assert-NoServer {
+    if (Test-Path -LiteralPath (Join-Path $AppRoot 'NusaRiksaManager.exe')) { throw 'Client contains Manager.' }
     foreach ($dir in @('runtime','postgresql','application','services','tools')) {
         if (Test-Path -LiteralPath (Join-Path $AppRoot $dir)) { throw "Client contains server component: $dir" }
     }
@@ -62,6 +63,92 @@ foreach ($name in @($DbService,$AppService)) {
     if ((Get-Service -Name $name -ErrorAction Stop).Status -ne 'Running') { throw 'Server service is not running.' }
 }
 Wait-Ready
+$manager = Join-Path $AppRoot 'NusaRiksaManager.exe'
+$managerScript = Join-Path $AppRoot 'tools\manager.ps1'
+if (-not (Test-Path -LiteralPath $manager -PathType Leaf)) { throw 'Manager missing on Server.' }
+$managerBuilt = Join-Path (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path 'desktop\target\x86_64-pc-windows-msvc\release\NusaRiksaManager.exe'
+if ((Get-FileHash -LiteralPath $manager).Hash -ne (Get-FileHash -LiteralPath $managerBuilt).Hash) { throw 'Manager differs from build.' }
+$ps = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
+function Assert-ManagerStatus([string]$Expected) {
+    # Match the native launcher: explicit installed script, no profile, capture
+    # the native exit code before parsing output, and reject malformed JSON.
+    $raw = @(& $ps -NoLogo -NoProfile -NonInteractive -File $managerScript -Action status)
+    $code = $LASTEXITCODE
+    Write-Output ('Manager status exit=' + $code + ' lines=' + $raw.Count)
+    if ($code -ne 0 -or $raw.Count -ne 1) { throw 'Manager status command failed.' }
+    $state = ConvertFrom-Json -InputObject ([string]$raw[0])
+    $allowed = @('Running','Stopped','StartPending','StopPending','ContinuePending','PausePending','Paused','Missing')
+    if ($state.mode -cnotin @('server','standalone') -or $state.application -cnotin $allowed -or $state.database -cnotin $allowed) {
+        throw 'Manager status schema incorrect.'
+    }
+    Write-Output ('Manager status: mode=' + $state.mode + ' application=' + $state.application + ' database=' + $state.database)
+    if ($state.mode -cne 'server' -or $state.application -cne $Expected -or $state.database -cne $Expected) {
+        throw 'Manager status incorrect.'
+    }
+}
+Assert-ManagerStatus 'Running'
+$oldFixture = $env:NR_MANAGER_CI
+try {
+    $env:NR_MANAGER_CI = '1'
+    Invoke-Checked $Node @((Join-Path $Application 'scripts\windows-manager-fixture.js'),(Join-Path $DataRoot 'admin\provision.env'),(Join-Path $DataRoot 'config\application.env'))
+} finally { $env:NR_MANAGER_CI = $oldFixture }
+$password = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((New-Random 32)))
+foreach ($action in @('stop','start','restart','backup','verify','rehearse')) {
+    Write-Output ('Testing Manager action: ' + $action)
+    if ($action -in @('backup','verify','rehearse')) {
+        $result = @($password | & $ps -NoLogo -NoProfile -NonInteractive -File $managerScript -Action $action -PasswordFromStdin)
+    } else { $result = @(& $ps -NoLogo -NoProfile -NonInteractive -File $managerScript -Action $action) }
+    $code = $LASTEXITCODE
+    $result | Write-Output
+    if ($code -ne 0) { throw ('Manager action failed: ' + $action + ' exit=' + $code) }
+    if ($action -eq 'rehearse' -and -not @($result | Where-Object { $_ -match '^PASS: isolated restore; migrations=\d+ evidence=2 mfa=1 pending=0$' }).Count) {
+        throw 'Nonempty evidence and MFA restore proof missing.'
+    }
+    if ($action -eq 'stop') {
+        if ((Get-Service $DbService).Status -ne 'Stopped' -or (Get-Service $AppService).Status -ne 'Stopped') { throw 'Manager stop failed.' }
+        Assert-ManagerStatus 'Stopped'
+    }
+    if ($action -in @('start','restart')) { Wait-Ready; Assert-ManagerStatus 'Running' }
+}
+$backups = Join-Path $DataRoot 'admin\backups'
+$packages = @(Get-ChildItem -LiteralPath $backups -Directory)
+if ($packages.Count -ne 1 -or $packages[0].Name -notmatch '^backup-') { throw 'Unexpected backup staging residue.' }
+$package = $packages[0].FullName
+$expected = @('manifest.json','SHA256SUMS.txt.enc','database.dump.enc','application.env.enc','provision.env.enc','server.json.enc') | Sort-Object
+if (Compare-Object $expected @(Get-ChildItem -LiteralPath $package -Force | Select-Object -ExpandProperty Name | Sort-Object)) { throw 'Unexpected encrypted backup payload.' }
+$copy = Join-Path $DataRoot 'admin\portable-copy'
+Copy-Item -LiteralPath $package -Destination $copy -Recurse
+try {
+    $result = @($password | & $ps -NoLogo -NoProfile -NonInteractive -File $managerScript -Action rehearse -PasswordFromStdin -PackageDirectory $copy)
+    $code = $LASTEXITCODE
+    $result | Write-Output
+    if ($code -ne 0 -or -not @($result | Where-Object { $_ -match '^PASS: isolated restore; migrations=\d+ evidence=2 mfa=1 pending=0$' }).Count) { throw 'Copied package recovery failed.' }
+    function Assert-RejectedPackage([string]$InputPassword,[ValidateSet('manifest-authentication','decrypt-file')][string]$ExpectedStage) {
+        $ErrorActionPreference = 'Continue'
+        $rejection = @($InputPassword | & $ps -NoLogo -NoProfile -NonInteractive -File $managerScript -Action verify -PasswordFromStdin -PackageDirectory $copy 2>&1)
+        $code = $LASTEXITCODE
+        if ($code -ne 1) { throw ('Unexpected invalid-package exit: ' + $code) }
+        $pattern = '^Backup package failure: operation=open stage=' + $ExpectedStage + ' code=[A-Z0-9_]+$'
+        if (@($rejection | Where-Object { [string]$_ -cmatch $pattern }).Count -ne 1) {
+            throw ('Expected package rejection stage missing: ' + $ExpectedStage)
+        }
+        Write-Output ('PASS: expected package rejection stage=' + $ExpectedStage + ' exit=' + $code)
+    }
+    Assert-RejectedPackage ([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((New-Random 32)))) 'manifest-authentication'
+    $encrypted = Join-Path $copy 'database.dump.enc'
+    $stream = [IO.File]::Open($encrypted,[IO.FileMode]::Open,[IO.FileAccess]::ReadWrite)
+    try {
+        $first = $stream.ReadByte()
+        $stream.Position = 0
+        $stream.WriteByte([byte]($first -bxor 1))
+    } finally { $stream.Dispose() }
+    Assert-RejectedPackage $password 'decrypt-file'
+} finally {
+    $password = $null
+    Remove-Item -LiteralPath $copy -Recurse -Force
+}
+if (@(Get-ChildItem -LiteralPath $backups -Directory).Count -ne 1) { throw 'Decrypted staging directory remains.' }
+Write-Output 'PASS: Manager Server payload, service actions, authenticated backup, copied package restore, evidence/MFA and rejection checks.'
 $generatedConfig = [IO.Path]::ChangeExtension($Wrapper,'.xml')
 if (-not (Test-Path -LiteralPath $generatedConfig -PathType Leaf)) { throw 'Generated WinSW configuration missing.' }
 $keys = Join-Path $DataRoot 'config\application.env'
@@ -84,3 +171,10 @@ Write-Output 'PASS: headless server, collision and preserved data.'
 Assert-NotLink $DataRoot
 Remove-Item -LiteralPath $DataRoot -Recurse -Force
 if (Test-Path -LiteralPath $DataRoot) { throw 'Synthetic server fixture cleanup failed.' }
+# Every native invocation above has an explicit exit assertion. The last
+# intentionally rejected child may leave LASTEXITCODE=1 in the host.
+# GitHub Actions' Windows PowerShell wrapper otherwise propagates that stale
+# value even after all assertions and cleanup succeeded. Do not catch failures:
+# this success exit is reached only after the final cleanup assertion.
+Write-Output ('PASS: installation modes smoke completed; last native exit=' + $LASTEXITCODE)
+exit 0

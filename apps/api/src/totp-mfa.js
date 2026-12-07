@@ -73,6 +73,31 @@ function reveal(row,key,userId){
   decipher.setAuthTag(row.auth_tag);
   return Buffer.concat([decipher.update(row.secret_ciphertext),decipher.final()]);
 }
+// Backup verification authenticates every stored encrypted seed without exposing
+// the seed, issuing sessions, consuming recovery codes, or changing login state.
+export async function verifyStoredTotpSecrets(db,key){
+  if(!Buffer.isBuffer(key)||key.length!==32)throw new MfaError(503,'MFA key unavailable');
+  const counts={factors:0,enrollments:0};
+  for(const [kind,table] of [['factors','user_totp_factors'],['enrollments','totp_enrollments']]){
+    let cursor=null;
+    for(;;){
+      const result=await db.query('SELECT user_id,nonce,secret_ciphertext,auth_tag FROM '+table+
+        ' WHERE ($1::uuid IS NULL OR user_id>$1::uuid) ORDER BY user_id LIMIT 100',[cursor]);
+      for(const row of result.rows){
+        let secret;
+        try{
+          secret=reveal(row,key,row.user_id);
+          if(secret.length!==20)throw Error('Invalid seed');
+          counts[kind]++;
+        }catch{throw new MfaError(503,'Recovered MFA factor authentication failed');}
+        finally{secret?.fill(0);}
+        cursor=row.user_id;
+      }
+      if(result.rows.length<100)break;
+    }
+  }
+  return counts;
+}
 function hashToken(token){
   if(typeof token!=='string'||!TOKEN.test(token))return null;
   const raw=Buffer.from(token,'base64url');
