@@ -73,7 +73,7 @@ try {
         [IO.File]::WriteAllText((Join-Path $stage ('mode-' + $mode + '.txt')),$mode,(New-Object Text.UTF8Encoding($false)))
     }
     Copy-Item (Join-Path $PSScriptRoot 'WinSW-LICENSE.txt') (Join-Path $stage 'services\LICENSE.txt')
-    foreach ($name in @('dependencies.json','install.ps1','uninstall.ps1','common.ps1','bootstrap.ps1','bootstrap-wizard.ps1','configure-server.ps1','server-firewall.ps1','manager.ps1','manager-launch.ps1','manager-package-process.ps1')) {
+    foreach ($name in @('dependencies.json','install.ps1','uninstall.ps1','common.ps1','bootstrap.ps1','bootstrap-wizard.ps1','configure-server.ps1','server-firewall.ps1','manager.ps1','manager-launch.ps1','manager-package-process.ps1','manager-audit.ps1')) {
         Copy-Item (Join-Path $PSScriptRoot $name) (Join-Path $stage 'tools')
     }
     $app = Join-Path $stage 'application'
@@ -93,6 +93,10 @@ try {
     try {
         Run 'cargo' @('test','--locked','--target','x86_64-pc-windows-msvc')
         Run 'cargo' @('build','--release','--locked','--target','x86_64-pc-windows-msvc')
+        $metadata = & cargo metadata --locked --format-version 1 --filter-platform x86_64-pc-windows-msvc
+        if ($LASTEXITCODE -ne 0) { throw 'Cargo metadata failed.' }
+        $metadataFile = Join-Path $work 'cargo-metadata.json'
+        [IO.File]::WriteAllText($metadataFile,($metadata -join [Environment]::NewLine),(New-Object Text.UTF8Encoding($false)))
     } finally { Pop-Location }
     Copy-Item (Join-Path $desktop 'target\x86_64-pc-windows-msvc\release\NusaRiksa.exe') (Join-Path $stage 'NusaRiksa.exe')
     Copy-Item (Join-Path $desktop 'target\x86_64-pc-windows-msvc\release\NusaRiksaManager.exe') (Join-Path $stage 'NusaRiksaManager.exe')
@@ -109,7 +113,13 @@ try {
     $exe = Join-Path $out 'NusaRiksa-Setup-x64-evaluation.exe'
     if (-not (Test-Path -LiteralPath $exe)) { throw 'Installer missing.' }
     Run 'git' @('-C',$root,'archive','--format=zip','--output',(Join-Path $out 'NusaRiksa-source.zip'),'HEAD')
-    $sums = foreach ($name in @('NusaRiksa-Setup-x64-evaluation.exe','NusaRiksa-source.zip')) {
+    $head = & git -C $root rev-parse HEAD
+    if ($LASTEXITCODE -ne 0) { throw 'HEAD read failed.' }
+    $tree = & git -C $root rev-parse 'HEAD^{tree}'
+    if ($LASTEXITCODE -ne 0) { throw 'Tree read failed.' }
+    $sbom = Join-Path $out 'NusaRiksa-sbom.cdx.json'
+    Run (Join-Path $stage 'runtime\node.exe') @((Join-Path $app 'scripts\windows-distribution-sbom.js'),$app,$metadataFile,(Join-Path $PSScriptRoot 'dependencies.json'),$head,$tree,$sbom)
+    $sums = foreach ($name in @('NusaRiksa-Setup-x64-evaluation.exe','NusaRiksa-source.zip','NusaRiksa-sbom.cdx.json')) {
         (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $out $name)).Hash.ToLowerInvariant() + '  ' + $name
     }
     [IO.File]::WriteAllLines((Join-Path $out 'SHA256SUMS.txt'),[string[]]$sums,(New-Object Text.UTF8Encoding($false)))

@@ -92,6 +92,8 @@ try {
     $env:NR_MANAGER_CI = '1'
     Invoke-Checked $Node @((Join-Path $Application 'scripts\windows-manager-fixture.js'),(Join-Path $DataRoot 'admin\provision.env'),(Join-Path $DataRoot 'config\application.env'))
 } finally { $env:NR_MANAGER_CI = $oldFixture }
+$preservedFiles = @((Join-Path $DataRoot 'config\application.env'),(Join-Path $DataRoot 'config\server.json'),(Join-Path $DataRoot 'admin\provision.env'))
+$preservedHashes = @($preservedFiles | ForEach-Object { (Get-FileHash -LiteralPath $_).Hash })
 $password = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((New-Random 32)))
 foreach ($action in @('stop','start','restart','backup','verify','rehearse')) {
     Write-Output ('Testing Manager action: ' + $action)
@@ -104,6 +106,8 @@ foreach ($action in @('stop','start','restart','backup','verify','rehearse')) {
     if ($action -eq 'rehearse' -and -not @($result | Where-Object { $_ -match '^PASS: isolated restore; migrations=\d+ evidence=2 mfa=1 pending=0$' }).Count) {
         throw 'Nonempty evidence and MFA restore proof missing.'
     }
+    if ($action -eq 'rehearse' -and -not @($result | Where-Object { $_ -ceq 'PASS: isolated runtime privileges, interrupted cutover, activation and rollback verified.' }).Count) { throw 'Recovery cutover proof missing.' }
+    if ($action -eq 'rehearse' -and -not @($result | Where-Object { $_ -ceq 'PASS: recovery objects removed; live database identity preserved.' }).Count) { throw 'Recovery cleanup proof missing.' }
     if ($action -eq 'stop') {
         if ((Get-Service $DbService).Status -ne 'Stopped' -or (Get-Service $AppService).Status -ne 'Stopped') { throw 'Manager stop failed.' }
         Assert-ManagerStatus 'Stopped'
@@ -123,6 +127,10 @@ try {
     $code = $LASTEXITCODE
     $result | Write-Output
     if ($code -ne 0 -or -not @($result | Where-Object { $_ -match '^PASS: isolated restore; migrations=\d+ evidence=2 mfa=1 pending=0$' }).Count) { throw 'Copied package recovery failed.' }
+    if (-not @($result | Where-Object { $_ -ceq 'PASS: isolated runtime privileges, interrupted cutover, activation and rollback verified.' }).Count) { throw 'Copied package cutover proof missing.' }
+    if (-not @($result | Where-Object { $_ -ceq 'PASS: recovery objects removed; live database identity preserved.' }).Count) { throw 'Copied package cleanup proof missing.' }
+    Wait-Ready
+    Assert-ManagerStatus 'Running'
     function Assert-RejectedPackage([string]$InputPassword,[ValidateSet('manifest-authentication','decrypt-file')][string]$ExpectedStage) {
         $ErrorActionPreference = 'Continue'
         $rejection = @($InputPassword | & $ps -NoLogo -NoProfile -NonInteractive -File $managerScript -Action verify -PasswordFromStdin -PackageDirectory $copy 2>&1)
@@ -148,7 +156,30 @@ try {
     Remove-Item -LiteralPath $copy -Recurse -Force
 }
 if (@(Get-ChildItem -LiteralPath $backups -Directory).Count -ne 1) { throw 'Decrypted staging directory remains.' }
+$afterRecoveryHashes = @($preservedFiles | ForEach-Object { (Get-FileHash -LiteralPath $_).Hash })
+for ($i=0; $i -lt $preservedFiles.Count; $i++) {
+    if ($preservedHashes[$i] -cne $afterRecoveryHashes[$i]) { throw 'Live configuration or credentials changed during rehearsal.' }
+}
 Write-Output 'PASS: Manager Server payload, service actions, authenticated backup, copied package restore, evidence/MFA and rejection checks.'
+# Inspect the persisted journal and require matching start/outcome records.
+$auditDir = Join-Path $DataRoot 'admin\manager-audit'
+$records = @(Get-ChildItem -LiteralPath $auditDir -File | ForEach-Object {
+    Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json
+})
+if ($records.Count -ne 18) { throw ('Unexpected Manager journal record count: ' + $records.Count) }
+foreach ($group in @($records | Group-Object operation)) {
+    if ($group.Count -ne 2 -or @($group.Group | Where-Object result -eq 'started').Count -ne 1 -or
+        @($group.Group | Where-Object result -in @('succeeded','failed')).Count -ne 1) { throw 'Incomplete Manager journal operation.' }
+    foreach ($record in $group.Group) {
+        if (Compare-Object @('action','actorSid','operation','result','utc','version') @($record.PSObject.Properties.Name | Sort-Object) -CaseSensitive) { throw 'Unexpected Manager journal fields.' }
+    }
+}
+if (@($records | Where-Object { $_.action -eq 'verify' -and $_.result -eq 'failed' }).Count -ne 2) { throw 'Rejected backup operations not audited.' }
+$view = @(& $ps -NoLogo -NoProfile -NonInteractive -File $managerScript -Action audit)
+$code = $LASTEXITCODE
+if ($code -ne 0 -or @($view | Where-Object { $_ -cmatch '^[0-9]{4}-.* \| verify \| failed \| S-[0-9-]+ \| [a-f0-9]{32}$' }).Count -ne 2) { throw 'Manager journal view failed.' }
+$auditHashes = @(Get-ChildItem -LiteralPath $auditDir -File | Sort-Object Name | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName).Hash })
+Write-Output 'PASS: Manager administrative journal, rejected actions and restricted history.'
 $generatedConfig = [IO.Path]::ChangeExtension($Wrapper,'.xml')
 if (-not (Test-Path -LiteralPath $generatedConfig -PathType Leaf)) { throw 'Generated WinSW configuration missing.' }
 $keys = Join-Path $DataRoot 'config\application.env'
@@ -164,6 +195,8 @@ if (Get-Service $DbService,$AppService -ErrorAction SilentlyContinue) { throw 'S
 if (-not (Test-Path -LiteralPath (Join-Path $DataRoot 'database\PG_VERSION')) -or
     (Get-FileHash -LiteralPath $keys).Hash -ne $before -or
     (Get-FileHash -LiteralPath $server).Hash -ne $serverBefore) { throw 'Server data changed during uninstall.' }
+$retainedAudit = @(Get-ChildItem -LiteralPath $auditDir -File | Sort-Object Name | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName).Hash })
+if (Compare-Object $auditHashes $retainedAudit) { throw 'Manager journal changed during uninstall.' }
 Invoke-Setup '/MODE=standalone' $false
 if ((Get-FileHash -LiteralPath $keys).Hash -ne $before) { throw 'Retained data changed on blocked install.' }
 Write-Output 'PASS: headless server, collision and preserved data.'

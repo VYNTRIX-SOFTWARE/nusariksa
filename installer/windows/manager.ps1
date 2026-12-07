@@ -1,8 +1,9 @@
 [CmdletBinding()]
-param([Parameter(Mandatory=$true)][ValidateSet('status','start','stop','restart','network','local','recover','backup','verify','diagnostics','rehearse')][string]$Action,[switch]$Interactive,[switch]$PasswordFromStdin,[string]$PackageDirectory)
+param([Parameter(Mandatory=$true)][ValidateSet('status','start','stop','restart','network','local','recover','backup','verify','diagnostics','rehearse','audit')][string]$Action,[switch]$Interactive,[switch]$PasswordFromStdin,[string]$PackageDirectory)
 . (Join-Path $PSScriptRoot 'common.ps1')
 . (Join-Path $PSScriptRoot 'server-firewall.ps1')
 . (Join-Path $PSScriptRoot 'manager-package-process.ps1')
+. (Join-Path $PSScriptRoot 'manager-audit.ps1')
 if ($PSScriptRoot -ine (Join-Path $AppRoot 'tools')) { throw 'Invalid installed location.' }
 Assert-NotLink $AppRoot
 Assert-NotLink $PSScriptRoot
@@ -160,6 +161,9 @@ function Invoke-BackupTool([string]$Operation,[string]$Directory) {
 }
 $exitCode = 1
 $lock = $null
+$auditDirectory = $null
+$auditStarted = $false
+$operationId = [Guid]::NewGuid()
 try {
     Assert-Admin
     # Do not let inherited Node options or PostgreSQL variables alter privileged helpers.
@@ -171,11 +175,18 @@ try {
     $config = Join-Path $DataRoot 'config'
     Assert-NotLink $config
     if (-not (Assert-OwnedService $AppService $Wrapper) -or -not (Assert-OwnedService $DbService (Join-Path $PgBin 'pg_ctl.exe'))) { throw 'Managed services not found.' }
-    if ($Interactive -and $Action -ne 'diagnostics') {
+    # Fail closed before a privileged action if its start record cannot be written.
+    $auditDirectory = Get-ManagerAuditDirectory
+    Write-ManagerAudit $auditDirectory $operationId $Action 'started'
+    $auditStarted = $true
+    if ($Interactive -and $Action -notin @('diagnostics','audit')) {
         Write-Host ('Operasi NusaRiksa: ' + $Action)
         if ((Read-Host 'Ketik LANJUT untuk mengonfirmasi') -cne 'LANJUT') { throw 'Operation cancelled.' }
     }
-    if ($Action -in @('network','local','recover')) {
+    if ($Action -eq 'audit') {
+        # Read-only and usable even while a configuration transaction is pending.
+        Read-ManagerAudit $auditDirectory
+    } elseif ($Action -in @('network','local','recover')) {
         $configure = Join-Path $PSScriptRoot 'configure-server.ps1'
         if ($Action -eq 'network') {
             if (-not $Interactive) { throw 'Interactive console required.' }
@@ -282,6 +293,15 @@ try {
     Write-Host ('Operasi gagal. Tipe: ' + $_.Exception.GetType().Name + '; baris: ' + $_.InvocationInfo.ScriptLineNumber)
 } finally {
     if ($lock) { $lock.Dispose() }
+    if ($auditStarted) {
+        try {
+            $outcome = if ($exitCode -eq 0) { 'succeeded' } else { 'failed' }
+            Write-ManagerAudit $auditDirectory $operationId $Action $outcome
+        } catch {
+            $exitCode = 1
+            Write-Host 'Pencatatan hasil gagal. Operasi mungkin sudah mengubah sistem; periksa status sebelum mengulang.'
+        }
+    }
     if ($Interactive) { $null = Read-Host 'Tekan Enter untuk menutup' }
 }
 exit $exitCode
