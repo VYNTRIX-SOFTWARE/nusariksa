@@ -44,6 +44,8 @@ try {
         $denied = $false
         try { $stream = [IO.File]::OpenRead($adminFile); $stream.Dispose() } catch [UnauthorizedAccessException] { $denied = $true }
         if (-not $denied) { throw 'Standard user can access protected credentials.' }
+        & $shell -NoLogo -NoProfile -NonInteractive -File $manager -Action audit | Out-Null
+        if ($LASTEXITCODE -eq 0) { throw 'Standard user can read Manager administrative journal.' }
         Add-Content -LiteralPath $log -Encoding UTF8 -Value 'PASS: standard-user Manager status, privileged action denied and protected credentials denied.'
         $env:NR_MANAGER_E2E_EXE = Join-Path $appRoot 'NusaRiksaManager.exe'
         $env:DATABASE_URL = [IO.File]::ReadAllText((Join-Path $Scratch 'database.url')).Trim()

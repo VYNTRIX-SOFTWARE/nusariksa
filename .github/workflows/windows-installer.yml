@@ -10,6 +10,12 @@ jobs:
   evaluation:
     runs-on: windows-2025
     timeout-minutes: 75
+    outputs:
+      artifact_id: ${{ steps.evaluation_upload.outputs.artifact-id }}
+      installer_sha: ${{ steps.artifact_identity.outputs.installer_sha }}
+      manifest_sha: ${{ steps.artifact_identity.outputs.manifest_sha }}
+      head: ${{ steps.artifact_identity.outputs.head }}
+      tree: ${{ steps.artifact_identity.outputs.tree }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -75,6 +81,18 @@ jobs:
       - name: Uji instalasi dan penghapusan
         shell: powershell
         run: .\installer\windows\smoke.ps1
+      - name: Catat identitas artefak yang telah diuji
+        id: artifact_identity
+        shell: pwsh
+        run: |
+          $head = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'HEAD read failed.' }
+          $tree = git rev-parse 'HEAD^{tree}'
+          if ($LASTEXITCODE -ne 0) { throw 'Tree read failed.' }
+          "head=$head" >> $env:GITHUB_OUTPUT
+          "tree=$tree" >> $env:GITHUB_OUTPUT
+          "installer_sha=$((Get-FileHash -LiteralPath dist/NusaRiksa-Setup-x64-evaluation.exe).Hash.ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "manifest_sha=$((Get-FileHash -LiteralPath dist/SHA256SUMS.txt).Hash.ToLowerInvariant())" >> $env:GITHUB_OUTPUT
       - name: Simpan artefak evaluasi
         id: evaluation_upload
         uses: actions/upload-artifact@v4
@@ -84,6 +102,7 @@ jobs:
             dist/NusaRiksa-Setup-x64-evaluation.exe
             dist/SHA256SUMS.txt
             dist/NusaRiksa-source.zip
+            dist/NusaRiksa-sbom.cdx.json
           if-no-files-found: error
           retention-days: 7
       - name: Verifikasi metadata artefak yang baru diunggah
@@ -127,3 +146,29 @@ jobs:
         env:
           INSPECTION_DIR: ${{ runner.temp }}/nusariksa-artifact-inspection
         run: .\installer\windows\verify-artifact.ps1 -ArtifactDirectory $env:INSPECTION_DIR
+
+  independent_inspection:
+    needs: evaluation
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.evaluation.outputs.artifact_id }}
+          path: ${{ runner.temp }}/nusariksa-independent-inspection
+          merge-multiple: true
+      - name: Verifikasi artefak tanpa build lokal
+        shell: powershell
+        env:
+          INSPECTION_DIR: ${{ runner.temp }}/nusariksa-independent-inspection
+          EXPECTED_HEAD: ${{ needs.evaluation.outputs.head }}
+          EXPECTED_TREE: ${{ needs.evaluation.outputs.tree }}
+          EXPECTED_INSTALLER_SHA: ${{ needs.evaluation.outputs.installer_sha }}
+          EXPECTED_MANIFEST_SHA: ${{ needs.evaluation.outputs.manifest_sha }}
+        run: |
+          if (Test-Path -LiteralPath dist) { throw 'Independent checkout contains build output.' }
+          .\installer\windows\verify-artifact.ps1 -ArtifactDirectory $env:INSPECTION_DIR -Independent -ExpectedHead $env:EXPECTED_HEAD -ExpectedTree $env:EXPECTED_TREE -ExpectedInstallerSha256 $env:EXPECTED_INSTALLER_SHA -ExpectedManifestSha256 $env:EXPECTED_MANIFEST_SHA
