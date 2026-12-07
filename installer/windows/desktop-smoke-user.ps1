@@ -31,6 +31,21 @@ try {
     } | ForEach-Object { Remove-Item -LiteralPath ('Env:' + $_.Name) }
     $env:GITHUB_ACTIONS = 'true'
     if ($Phase -eq 'untrusted') {
+        $manager = Join-Path $appRoot 'tools\manager.ps1'
+        $shell = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
+        $lines = @(& $shell -NoLogo -NoProfile -NonInteractive -File $manager -Action status)
+        $code = $LASTEXITCODE
+        if ($code -ne 0 -or $lines.Count -ne 1) { throw 'Standard-user Manager status failed.' }
+        $state = ConvertFrom-Json -InputObject ([string]$lines[0])
+        if ($state.mode -cne 'standalone' -or $state.application -cne 'Stopped' -or $state.database -cne 'Running') { throw 'Unexpected standard-user Manager status.' }
+        & $shell -NoLogo -NoProfile -NonInteractive -File $manager -Action stop | Out-Null
+        if ($LASTEXITCODE -eq 0 -or (Get-Service -Name NusaRiksa-Database).Status -ne 'Running') { throw 'Standard user performed privileged Manager action.' }
+        $adminFile = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'NusaRiksa\admin\provision.env'
+        $denied = $false
+        try { $stream = [IO.File]::OpenRead($adminFile); $stream.Dispose() } catch [UnauthorizedAccessException] { $denied = $true }
+        if (-not $denied) { throw 'Standard user can access protected credentials.' }
+        Add-Content -LiteralPath $log -Encoding UTF8 -Value 'PASS: standard-user Manager status, privileged action denied and protected credentials denied.'
+        $env:NR_MANAGER_E2E_EXE = Join-Path $appRoot 'NusaRiksaManager.exe'
         $env:DATABASE_URL = [IO.File]::ReadAllText((Join-Path $Scratch 'database.url')).Trim()
     }
     $env:NR_DESKTOP_TLS_DIR = Join-Path $Scratch 'tls'

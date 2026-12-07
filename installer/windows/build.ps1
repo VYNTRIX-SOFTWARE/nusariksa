@@ -73,7 +73,7 @@ try {
         [IO.File]::WriteAllText((Join-Path $stage ('mode-' + $mode + '.txt')),$mode,(New-Object Text.UTF8Encoding($false)))
     }
     Copy-Item (Join-Path $PSScriptRoot 'WinSW-LICENSE.txt') (Join-Path $stage 'services\LICENSE.txt')
-    foreach ($name in @('dependencies.json','install.ps1','uninstall.ps1','common.ps1','bootstrap.ps1','bootstrap-wizard.ps1','configure-server.ps1','server-firewall.ps1')) {
+    foreach ($name in @('dependencies.json','install.ps1','uninstall.ps1','common.ps1','bootstrap.ps1','bootstrap-wizard.ps1','configure-server.ps1','server-firewall.ps1','manager.ps1','manager-launch.ps1','manager-package-process.ps1')) {
         Copy-Item (Join-Path $PSScriptRoot $name) (Join-Path $stage 'tools')
     }
     $app = Join-Path $stage 'application'
@@ -84,6 +84,8 @@ try {
     Push-Location $app
     try {
         Run (Join-Path $stage 'runtime\node.exe') @('scripts/check-node-runtime.js')
+        # Re-run the early workflow gate against the exact bundled Node archive.
+        & (Join-Path $PSScriptRoot 'manager-package-smoke.ps1') -NodeExecutable (Join-Path $stage 'runtime\node.exe') -ApplicationRoot $app
         Run (Join-Path $stage 'runtime\npm.cmd') @('ci','--ignore-scripts','--omit=dev')
     } finally { Pop-Location }
     $desktop = Join-Path $root 'desktop'
@@ -93,6 +95,7 @@ try {
         Run 'cargo' @('build','--release','--locked','--target','x86_64-pc-windows-msvc')
     } finally { Pop-Location }
     Copy-Item (Join-Path $desktop 'target\x86_64-pc-windows-msvc\release\NusaRiksa.exe') (Join-Path $stage 'NusaRiksa.exe')
+    Copy-Item (Join-Path $desktop 'target\x86_64-pc-windows-msvc\release\NusaRiksaManager.exe') (Join-Path $stage 'NusaRiksaManager.exe')
     $iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue
     $compiler = if ($iscc) { $iscc.Source } else { Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Inno Setup 6\ISCC.exe' }
     if (-not (Test-Path -LiteralPath $compiler -PathType Leaf)) { throw 'Inno Setup 6 compiler required.' }

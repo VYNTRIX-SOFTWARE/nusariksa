@@ -1,7 +1,7 @@
 // Chromium E2E for the single-tenant internal maturity maker-checker workflow.
 // No browser-testing dependency: use Chrome DevTools Protocol on Node 24.
 import assert from 'node:assert/strict';
-import {launchDesktop,stopDesktop,checkDesktopDownloads,checkDesktopIsolation,checkDesktopTls,checkDesktopLan} from './desktop-webview-e2e.js';
+import {launchDesktop,stopDesktop,checkDesktopDownloads,checkDesktopIsolation,checkDesktopTls,checkDesktopLan,checkManagerDesktop} from './desktop-webview-e2e.js';
 import {spawn,spawnSync} from 'node:child_process';
 import {once} from 'node:events';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
@@ -1562,7 +1562,11 @@ async function main(){
       return;
     }
   }
-  if(desktop)assert.equal(phase,'untrusted','Full desktop E2E requires the untrusted TLS phase');
+  if(desktop){
+    assert.equal(phase,'untrusted','Full desktop E2E requires the untrusted TLS phase');
+    assert.ok(process.env.NR_MANAGER_E2E_EXE,'Installed Manager fixture required');
+    await checkManagerDesktop({exe:process.env.NR_MANAGER_E2E_EXE,Cdp,waitFor,delay,openPort});
+  }
   if(!process.env.DATABASE_URL)throw new Error('DATABASE_URL wajib untuk browser E2E.');
   const pool=createPool();
   let client,server;

@@ -1,0 +1,12 @@
+{
+  "identifier": "manager-only",
+  "description": "Operasi lokal Manager; tidak tersedia untuk jendela aplikasi pengguna.",
+  "windows": [
+    "manager"
+  ],
+  "local": true,
+  "permissions": [
+    "allow-manager-status",
+    "allow-manager-action"
+  ]
+}

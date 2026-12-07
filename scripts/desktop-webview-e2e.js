@@ -66,7 +66,10 @@ async function launch(options){
       .filter(fields=>fields[0]==='TCP'&&fields[3]==='LISTENING'&&fields[1]?.endsWith(':'+port));
     assert.ok(listeners.length>0&&listeners.every(fields=>['127.0.0.1:'+port,'[::1]:'+port].includes(fields[1])),'CDP must be loopback only');
     browser.config=await attach(browser,t=>t.url.startsWith(CONFIG+'/'));
-    await browser.waitFor(()=>browser.config.evaluate("document.readyState === 'complete' && document.getElementById('connection')?.dataset.initialized === 'true' && !document.getElementById('connect').disabled && !!window.__TAURI__"),'initialized native connection form',30000);
+    const ready=options.manager
+      ?"document.readyState === 'complete' && document.getElementById('mode')?.textContent === 'Mode instalasi: standalone' && document.getElementById('database')?.textContent === 'Berjalan' && !!window.__TAURI__"
+      :"document.readyState === 'complete' && document.getElementById('connection')?.dataset.initialized === 'true' && !document.getElementById('connect').disabled && !!window.__TAURI__";
+    await browser.waitFor(()=>browser.config.evaluate(ready),options.manager?'initialized native Manager':'initialized native connection form',30000);
     return browser;
   }catch(error){
     console.error('Desktop startup diagnostic: pid='+child.pid+' exit='+child.exitCode+' port='+port+'; '+error.message);
@@ -127,10 +130,26 @@ export async function launchDesktop(base,options){
     return browser;
   }catch(error){await stopDesktop(browser);throw error;}
 }
+export async function checkManagerDesktop(options){
+  const browser=await launch({...options,manager:true});
+  try{
+    const c=browser.config;
+    assert.equal(await c.evaluate("document.getElementById('application').textContent"),'Berhenti');
+    const state=await c.evaluate("window.__TAURI__.core.invoke('manager_status').then(JSON.parse)");
+    assert.deepEqual(state,{mode:'standalone',application:'Stopped',database:'Running'});
+    const denied=await c.evaluate("(async()=>{const i=window.__TAURI__.core.invoke;return await Promise.all([i('saved_origin'),i('manager_action',{action:'powershell'}),i('plugin:window|close')].map(p=>p.then(()=>false,()=>true)))})()");
+    assert.deepEqual(denied,[true,true,true]);
+    assert.equal(await c.evaluate("window.open('https://example.test','_blank')===null"),true);
+    await c.evaluate("location.assign('http://127.0.0.1:3000/');true");
+    await browser.delay(500);
+    assert.equal(await c.evaluate('location.origin'),CONFIG);
+    console.log('PASS: native standard-user Manager UI, service status and IPC/navigation isolation.');
+  }finally{await stopDesktop(browser);}
+}
 export async function checkDesktopIsolation(browser,base){
   const c=browser.cdp;
-  const result=await c.evaluate("(async()=>{const invoke=window.__TAURI__?.core?.invoke;if(!invoke)return [true,true,true];return await Promise.all([invoke('saved_origin'),invoke('connect_server',{address:'https://example.test'}),invoke('plugin:window|close')].map(p=>p.then(()=>false,()=>true)))})()");
-  assert.deepEqual(result,[true,true,true]);
+  const result=await c.evaluate("(async()=>{const invoke=window.__TAURI__?.core?.invoke;if(!invoke)return [true,true,true,true,true];return await Promise.all([invoke('saved_origin'),invoke('connect_server',{address:'https://example.test'}),invoke('plugin:window|close'),invoke('manager_status'),invoke('manager_action',{action:'status'})].map(p=>p.then(()=>false,()=>true)))})()");
+  assert.deepEqual(result,[true,true,true,true,true]);
   // Exercise actual navigation and popup policy without reaching any external host.
   const other='http://127.0.0.1:'+new URL(base).port+'/';
   assert.equal(await c.evaluate("window.open("+JSON.stringify(other)+",'_blank')===null"),true);
