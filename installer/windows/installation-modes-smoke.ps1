@@ -178,6 +178,78 @@ if (@($records | Where-Object { $_.action -eq 'verify' -and $_.result -eq 'faile
 $view = @(& $ps -NoLogo -NoProfile -NonInteractive -File $managerScript -Action audit)
 $code = $LASTEXITCODE
 if ($code -ne 0 -or @($view | Where-Object { $_ -cmatch '^[0-9]{4}-.* \| verify \| failed \| S-[0-9-]+ \| [a-f0-9]{32}$' }).Count -ne 2) { throw 'Manager journal view failed.' }
+$restorePassword = $password
+# The prior copied-package exercise clears the variable; obtain a new known package.
+$restorePassword = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((New-Random 32)))
+$null = $restorePassword | & $ps -NoLogo -NoProfile -NonInteractive -File $managerScript -Action backup -PasswordFromStdin
+if ($LASTEXITCODE -ne 0) { throw 'Active restore fixture backup failed.' }
+$result = @($restorePassword | & $ps -NoLogo -NoProfile -NonInteractive -File $managerScript -Action restore -PasswordFromStdin -ConfirmRestore)
+$restoreExit = $LASTEXITCODE
+$result | Write-Output
+if ($restoreExit -ne 0 -or -not @($result | Where-Object { $_ -ceq 'PASS: active restore completed; previous database retained.' }).Count) { throw 'Active restore failed.' }
+Wait-Ready
+Assert-ManagerStatus 'Running'
+# Exercise actual restore-recover against both interrupted journal states.
+# Only this disposable hosted runner reconstructs fault states; never remove a
+# commit marker on an operator installation.
+if ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Hosted restore fixture required.' }
+$adminRoot = Join-Path $DataRoot 'admin'
+$pendingRestore = Join-Path $adminRoot 'active-restore-pending'
+$fixture = Join-Path $Application 'scripts\windows-active-restore-fixture.js'
+$provision = Join-Path $adminRoot 'provision.env'
+function Invoke-RestoreFixture([string]$Phase,[string]$Journal) {
+    Invoke-Checked $Node @($fixture,$provision,$Journal,$Phase)
+}
+function Get-CompletedRestore {
+    @(Get-ChildItem -LiteralPath $adminRoot -Directory | Where-Object Name -cmatch '^active-restore-complete-[a-f0-9]{32}$')
+}
+function Move-ToInterruptedRestore([string]$Completed,[bool]$Committed) {
+    Assert-NotLink $Completed
+    if (Test-Path -LiteralPath $pendingRestore) { throw 'Unexpected pending restore.' }
+    Set-Service -Name $AppService -StartupType Disabled
+    Stop-Service -Name $AppService
+    (Get-Service -Name $AppService).WaitForStatus('Stopped',[TimeSpan]::FromSeconds(40))
+    [IO.Directory]::Move($Completed,$pendingRestore)
+    if (-not $Committed) { Remove-Item -LiteralPath (Join-Path $pendingRestore 'commit.json') -Force }
+}
+function Invoke-InterruptedRecovery {
+    $output = @(& $ps -NoLogo -NoProfile -NonInteractive -File $managerScript -Action restore-recover)
+    $recoverExit = $LASTEXITCODE
+    $output | Write-Output
+    if ($recoverExit -ne 0 -or -not @($output | Where-Object { $_ -ceq 'PASS: interrupted restore resolved.' }).Count) { throw 'Interrupted restore recovery failed.' }
+    if (Test-Path -LiteralPath $pendingRestore) { throw 'Pending restore not closed.' }
+    Wait-Ready
+    Assert-ManagerStatus 'Running'
+    if ((Get-CimInstance Win32_Service -Filter "Name='$AppService'").StartMode -ne 'Auto') { throw 'Application startup policy not recovered.' }
+}
+$completed = @(Get-CompletedRestore)
+if ($completed.Count -ne 1) { throw 'Expected exactly one completed restore.' }
+Invoke-RestoreFixture 'mark' $completed[0].FullName
+Move-ToInterruptedRestore $completed[0].FullName $true
+Invoke-InterruptedRecovery
+$completed = @(Get-CompletedRestore)
+if ($completed.Count -ne 1) { throw 'Expected exactly one recovered journal.' }
+Invoke-RestoreFixture 'postcommit' $completed[0].FullName
+$priorJournals = @($completed | Select-Object -ExpandProperty Name)
+# Restore the same backup again: the old active slot contains the newer marker.
+$latestRestorePackage = @(Get-ChildItem -LiteralPath $backups -Directory | Where-Object Name -match '^backup-' | Sort-Object Name -Descending | Select-Object -First 1)
+if ($latestRestorePackage.Count -ne 1) { throw 'Backup missing.' }
+$result = @($restorePassword | & $ps -NoLogo -NoProfile -NonInteractive -File $managerScript -Action restore -PasswordFromStdin -ConfirmRestore -PackageDirectory $latestRestorePackage[0].FullName)
+$restoreExit = $LASTEXITCODE
+$result | Write-Output
+if ($restoreExit -ne 0 -or -not @($result | Where-Object { $_ -ceq 'PASS: active restore completed; previous database retained.' }).Count) { throw 'Second restore failed.' }
+$newJournal = @(Get-CompletedRestore | Where-Object Name -notin $priorJournals)
+if ($newJournal.Count -ne 1) { throw 'New restore journal missing.' }
+Invoke-RestoreFixture 'fresh' $newJournal[0].FullName
+Move-ToInterruptedRestore $newJournal[0].FullName $false
+Invoke-InterruptedRecovery
+$recoveredJournal = @(Get-CompletedRestore | Where-Object Name -notin $priorJournals)
+if ($recoveredJournal.Count -ne 1) { throw 'Recovered rollback journal missing.' }
+Invoke-RestoreFixture 'rollback' $recoveredJournal[0].FullName
+$restorePassword = $null
+if (Test-Path -LiteralPath (Join-Path $DataRoot 'admin\active-restore-pending')) { throw 'Restore journal still pending.' }
+$restoreHashes = @($preservedFiles | ForEach-Object { (Get-FileHash -LiteralPath $_).Hash })
+if (Compare-Object $preservedHashes $restoreHashes) { throw 'Restore changed live configuration.' }
 $auditHashes = @(Get-ChildItem -LiteralPath $auditDir -File | Sort-Object Name | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName).Hash })
 Write-Output 'PASS: Manager administrative journal, rejected actions and restricted history.'
 $generatedConfig = [IO.Path]::ChangeExtension($Wrapper,'.xml')

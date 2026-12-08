@@ -16,7 +16,7 @@ fn authorize(window: &WebviewWindow) -> Result<(), String> {
     Ok(())
 }
 fn action_allowed(action: &str) -> bool {
-    matches!(action, "start" | "stop" | "restart" | "network" | "local" | "recover" | "backup" | "verify" | "diagnostics" | "rehearse" | "audit")
+    matches!(action, "start" | "stop" | "restart" | "network" | "local" | "recover" | "backup" | "verify" | "diagnostics" | "rehearse" | "audit" | "restore" | "restore-recover")
 }
 fn install_root() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|_| "Lokasi Manager tidak tersedia.")?;
@@ -102,8 +102,8 @@ mod tests {
     use super::*;
     #[test]
     fn action_allowlist() {
-        for a in ["start","stop","restart","network","local","recover","backup","verify","diagnostics","rehearse","audit"] { assert!(action_allowed(a)); }
-        for a in ["status","restore","powershell","restart; whoami","../backup","", "Start"] { assert!(!action_allowed(a)); }
+        for a in ["start","stop","restart","network","local","recover","backup","verify","diagnostics","rehearse","audit","restore","restore-recover"] { assert!(action_allowed(a)); }
+        for a in ["status","restore-other","powershell","restart; whoami","../backup","", "Start"] { assert!(!action_allowed(a)); }
     }
     #[test]
     fn manager_local_origin() {

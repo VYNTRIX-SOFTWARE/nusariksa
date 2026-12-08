@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory=$true)][ValidateSet('status','start','stop','restart','network','local','recover','backup','verify','diagnostics','rehearse','audit')][string]$Action,[switch]$Interactive,[switch]$PasswordFromStdin,[string]$PackageDirectory)
+param([Parameter(Mandatory=$true)][ValidateSet('status','start','stop','restart','network','local','recover','backup','verify','diagnostics','rehearse','audit','restore','restore-recover')][string]$Action,[switch]$Interactive,[switch]$PasswordFromStdin,[string]$PackageDirectory,[switch]$ConfirmRestore)
 . (Join-Path $PSScriptRoot 'common.ps1')
 . (Join-Path $PSScriptRoot 'server-firewall.ps1')
 . (Join-Path $PSScriptRoot 'manager-package-process.ps1')
@@ -152,6 +152,37 @@ function Selected-Backup {
     Assert-NotLink $item.FullName
     return $item.FullName
 }
+function Complete-ActiveRestore {
+    $transport = @(& $Node (Join-Path $Application 'scripts\windows-validate-transport.js') (Join-Path $DataRoot 'config'))
+    if ($LASTEXITCODE -ne 0 -or $transport.Count -ne 1) { throw 'Invalid live transport.' }
+    $settings = $transport[0] | ConvertFrom-Json
+    Assert-RuleScope $settings
+    try {
+        Set-Service -Name $AppService -StartupType Automatic
+        Start-ManagedService $AppService
+        $ready = $false
+        for ($attempt = 0; $attempt -lt 30; $attempt++) {
+            try {
+                $request = [Net.HttpWebRequest]::Create($settings.origin + '/ready')
+                $request.Proxy = $null
+                $request.AllowAutoRedirect = $false
+                $request.Timeout = 2000
+                $response = $request.GetResponse()
+                try {
+                    $reader = New-Object IO.StreamReader($response.GetResponseStream())
+                    try { $body = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+                    if ([int]$response.StatusCode -eq 200 -and $body.status -ceq 'ready') { $ready = $true; break }
+                } finally { $response.Dispose() }
+            } catch [Net.WebException] { if ($_.Exception.Response) { $_.Exception.Response.Dispose() } }
+            Start-Sleep -Seconds 1
+        }
+        if (-not $ready) { throw 'Restored application readiness failed.' }
+    } catch {
+        Set-Service -Name $AppService -StartupType Disabled
+        Stop-ManagedService $AppService
+        throw
+    }
+}
 function Invoke-BackupTool([string]$Operation,[string]$Directory) {
     $envFile = Join-Path $DataRoot 'admin\provision.env'
     Assert-NotLink $envFile
@@ -169,7 +200,9 @@ try {
     # Do not let inherited Node options or PostgreSQL variables alter privileged helpers.
     Get-ChildItem Env: | Where-Object { $_.Name -match '^(NODE_OPTIONS|NODE_PATH|PG[A-Z0-9_]+|NR_(SUPER|OWNER|RUNTIME)_URL)$' } |
         ForEach-Object { Remove-Item -LiteralPath ('Env:' + $_.Name) }
-    if (($PasswordFromStdin -or $PackageDirectory) -and $Action -notin @('backup','verify','rehearse')) { throw 'Invalid backup parameters.' }
+    if ($ConfirmRestore -and $Action -ne 'restore') { throw 'Invalid restore confirmation.' }
+    if ($Action -eq 'restore' -and -not ($Interactive -or $ConfirmRestore)) { throw 'Explicit restore confirmation required.' }
+    if (($PasswordFromStdin -or $PackageDirectory) -and $Action -notin @('backup','verify','rehearse','restore')) { throw 'Invalid backup parameters.' }
     if ($PackageDirectory -and $Action -eq 'backup') { throw 'Backup destination is managed locally.' }
     Assert-NotLink $DataRoot
     $config = Join-Path $DataRoot 'config'
@@ -183,6 +216,7 @@ try {
         Write-Host ('Operasi NusaRiksa: ' + $Action)
         if ((Read-Host 'Ketik LANJUT untuk mengonfirmasi') -cne 'LANJUT') { throw 'Operation cancelled.' }
     }
+    $restorePending = Join-Path $DataRoot 'admin\active-restore-pending'
     if ($Action -eq 'audit') {
         # Read-only and usable even while a configuration transaction is pending.
         Read-ManagerAudit $auditDirectory
@@ -198,6 +232,8 @@ try {
         else { & $configure -Recover }
     } else {
         $lock = Open-ServerConfigurationLock $config
+        if ((Test-Path -LiteralPath $restorePending) -and $Action -notin @('restore-recover','diagnostics','stop')) { throw 'Restore pending; use restore-recover.' }
+        if ($Action -eq 'restore-recover' -and -not (Test-Path -LiteralPath $restorePending)) { throw 'No pending restore.' }
         if (Test-Path -LiteralPath (Join-Path $config 'server-change-pending')) { throw 'Pending server transaction; recover first.' }
         switch ($Action) {
             'start' { Start-ManagedService $DbService; Wait-ManagedDatabase; Start-ManagedService $AppService }
@@ -216,6 +252,53 @@ try {
                 foreach ($port in @($AppPort,$DbPort)) {
                     Write-Host ('Listener port ' + $port + ': ' + @(Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue).Count)
                 }
+            }
+            'restore' {
+                Assert-LocalDatabase
+                if ((ServiceStatus $AppService) -ne 'Running' -or (Get-CimInstance Win32_Service -Filter "Name='$AppService'").StartMode -ne 'Auto') { throw 'Restore requires normal running application.' }
+                if ($Interactive -and (Read-Host 'Restore mengganti data aktif. Data setelah backup tidak ikut dipulihkan. Ketik RESTORE') -cne 'RESTORE') { throw 'Restore cancelled.' }
+                $password = Get-BackupPassword
+                $source = Selected-Backup
+                Assert-AdminOnlyDirectory (Join-Path $DataRoot 'admin')
+                New-Item -ItemType Directory -Path $restorePending | Out-Null
+                Assert-AdminOnlyDirectory $restorePending
+                $work = Join-Path $restorePending 'package'
+                try {
+                    New-Item -ItemType Directory -Path $work | Out-Null
+                    Assert-AdminOnlyDirectory $work
+                    Invoke-PackageTool 'open' $source $work $password
+                    Get-BackupFiles $work
+                    foreach ($pair in @(@('application.env',(Join-Path $config 'application.env')),@('provision.env',(Join-Path $DataRoot 'admin\provision.env')))) {
+                        Assert-NotLink $pair[1]
+                        if ((Get-FileHash -LiteralPath (Join-Path $work $pair[0])).Hash -cne (Get-FileHash -LiteralPath $pair[1]).Hash) { throw 'Restore requires matching installation credentials and keys.' }
+                    }
+                    # Disable before stopping: reboot or service recovery cannot expose a partial cutover.
+                    Set-Service -Name $AppService -StartupType Disabled
+                    Stop-ManagedService $AppService
+                    Invoke-BackupTool 'restore' $restorePending
+                } finally {
+                    $password = $null
+                    if (Test-Path -LiteralPath $work) { Assert-AdminOnlyDirectory $work; Remove-Item -LiteralPath $work -Recurse -Force }
+                }
+                Complete-ActiveRestore
+                $completed = Join-Path (Split-Path -Parent $restorePending) ('active-restore-complete-' + [Guid]::NewGuid().ToString('N'))
+                [IO.Directory]::Move($restorePending,$completed)
+                Write-Host 'PASS: active restore completed; previous database retained.'
+            }
+            'restore-recover' {
+                Assert-AdminOnlyDirectory $restorePending
+                Set-Service -Name $AppService -StartupType Disabled
+                Stop-ManagedService $AppService
+                Start-ManagedService $DbService
+                Wait-ManagedDatabase
+                Assert-LocalDatabase
+                Invoke-BackupTool 'restore-recover' $restorePending
+                $work = Join-Path $restorePending 'package'
+                if (Test-Path -LiteralPath $work) { Assert-AdminOnlyDirectory $work; Remove-Item -LiteralPath $work -Recurse -Force }
+                Complete-ActiveRestore
+                $completed = Join-Path (Split-Path -Parent $restorePending) ('active-restore-complete-' + [Guid]::NewGuid().ToString('N'))
+                [IO.Directory]::Move($restorePending,$completed)
+                Write-Host 'PASS: interrupted restore resolved.'
             }
             'backup' {
                 Assert-LocalDatabase
