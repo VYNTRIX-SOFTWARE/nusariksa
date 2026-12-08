@@ -63,17 +63,17 @@ async function verifyRuntime(base,role,password,database,expected){
   }finally{await pool.end();}
 }
 try{
-  if(process.platform!=='win32'||process.argv.length!==6||!['backup','rehearse','restore','restore-recover'].includes(operation)||!directory||!pgBin||!provisionFile)throw Error('Invalid operation');
+  if(process.platform!=='win32'||process.argv.length!==6||!['backup','rehearse','restore','restore-recover','restore-portable'].includes(operation)||!directory||!pgBin||!provisionFile)throw Error('Invalid operation');
   const current=parseEnv(await readFile(provisionFile,'utf8'));
   const owner=connection(current.NR_OWNER_URL,'nusariksa_owner','nusariksa');
   const superUrl=connection(current.NR_SUPER_URL,'postgres','postgres');
   admin=new pg.Pool({connectionString:superUrl.href,connectionTimeoutMillis:10000});
   const identity=(await admin.query("SELECT current_database() AS db, inet_server_addr()::text AS host, inet_server_port() AS port, current_setting('server_version_num')::int AS version")).rows[0];
   if(identity.db!=='postgres'||identity.host!=='127.0.0.1/32'&&identity.host!=='127.0.0.1'||identity.port!==55432||identity.version<170000||identity.version>=180000)throw Error('Invalid cluster');
-  if(operation==='restore'||operation==='restore-recover'){
+  if(['restore','restore-recover','restore-portable'].includes(operation)){
     const runtime=connection(current.NR_RUNTIME_URL,'nusariksa_app','nusariksa');
-    const params={admin,superUrl,owner,runtime,directory,provisionFile,run,verifyRuntime,databaseUrl,assertRecoveryIsolation};
-    if(operation==='restore')await activeRestore(params);
+    const params={admin,superUrl,owner,runtime,directory,provisionFile,run,verifyRuntime,databaseUrl,assertRecoveryIsolation,portable:operation==='restore-portable'};
+    if(operation!=='restore-recover')await activeRestore(params);
     else await recoverActiveRestore(params);
   }else{
   liveIdentity=await liveDatabaseIdentity(admin);

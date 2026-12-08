@@ -246,6 +246,7 @@ Invoke-InterruptedRecovery
 $recoveredJournal = @(Get-CompletedRestore | Where-Object Name -notin $priorJournals)
 if ($recoveredJournal.Count -ne 1) { throw 'Recovered rollback journal missing.' }
 Invoke-RestoreFixture 'rollback' $recoveredJournal[0].FullName
+$portablePassword = $restorePassword
 $restorePassword = $null
 if (Test-Path -LiteralPath (Join-Path $DataRoot 'admin\active-restore-pending')) { throw 'Restore journal still pending.' }
 $restoreHashes = @($preservedFiles | ForEach-Object { (Get-FileHash -LiteralPath $_).Hash })
@@ -272,10 +273,45 @@ if (Compare-Object $auditHashes $retainedAudit) { throw 'Manager journal changed
 Invoke-Setup '/MODE=standalone' $false
 if ((Get-FileHash -LiteralPath $keys).Hash -ne $before) { throw 'Retained data changed on blocked install.' }
 Write-Output 'PASS: headless server, collision and preserved data.'
-# This directory was created by this smoke on a disposable runner, not by a user.
+# Fresh destination on the same disposable host: new cluster, credentials,
+# and keys. Source directory is retained unchanged while destination recovers.
+if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Hosted portable fixture required.' }
+$sourceRoot = $DataRoot + '-fixture-' + [Guid]::NewGuid().ToString('N')
+$sourceProvisionHash = (Get-FileHash -LiteralPath (Join-Path $DataRoot 'admin\provision.env')).Hash
+$sourceApplicationHash = (Get-FileHash -LiteralPath (Join-Path $DataRoot 'config\application.env')).Hash
+$packageName = $latestRestorePackage[0].Name
 Assert-NotLink $DataRoot
-Remove-Item -LiteralPath $DataRoot -Recurse -Force
-if (Test-Path -LiteralPath $DataRoot) { throw 'Synthetic server fixture cleanup failed.' }
+[IO.Directory]::Move($DataRoot,$sourceRoot)
+try {
+    Invoke-Setup '/MODE=server' $true
+    Assert-Mode 'server'
+    Wait-Ready
+    $destinationProvision = Join-Path $DataRoot 'admin\provision.env'
+    $destinationApp = Join-Path $DataRoot 'config\application.env'
+    $destinationProvisionHash = (Get-FileHash -LiteralPath $destinationProvision).Hash
+    $destinationAppHash = (Get-FileHash -LiteralPath $destinationApp).Hash
+    if ($destinationProvisionHash -ceq $sourceProvisionHash -or $destinationAppHash -ceq $sourceApplicationHash) { throw 'Destination was not independently provisioned.' }
+    $packagePath = Join-Path (Join-Path $sourceRoot 'admin\backups') $packageName
+    $output = @($portablePassword | & $ps -NoLogo -NoProfile -NonInteractive -File $managerScript -Action restore-portable -PasswordFromStdin -ConfirmRestore -PackageDirectory $packagePath)
+    $portableExit = $LASTEXITCODE
+    $output | Write-Output
+    if ($portableExit -ne 0 -or -not @($output | Where-Object { $_ -ceq 'PASS: portable restore completed with destination credentials.' }).Count) { throw 'Portable restore failed.' }
+    Wait-Ready
+    Assert-ManagerStatus 'Running'
+    if ((Get-FileHash -LiteralPath $destinationProvision).Hash -cne $destinationProvisionHash -or (Get-FileHash -LiteralPath $destinationApp).Hash -ceq $destinationAppHash) { throw 'Incorrect portable identity preservation.' }
+    $journal = @(Get-CompletedRestore)
+    if ($journal.Count -ne 1 -or (Test-Path -LiteralPath (Join-Path $journal[0].FullName 'portable.env'))) { throw 'Portable journal cleanup failed.' }
+    Invoke-RestoreFixture 'fresh' $journal[0].FullName
+    if ((Get-FileHash -LiteralPath (Join-Path $sourceRoot 'admin\provision.env')).Hash -cne $sourceProvisionHash -or (Get-FileHash -LiteralPath (Join-Path $sourceRoot 'config\application.env')).Hash -cne $sourceApplicationHash) { throw 'Source configuration changed.' }
+    Write-Output 'PASS: independent fresh cluster portable recovery; source preserved and destination credentials retained.'
+    Invoke-Uninstall
+    Assert-NotLink $DataRoot
+    Remove-Item -LiteralPath $DataRoot -Recurse -Force
+    if (Test-Path -LiteralPath $DataRoot) { throw 'Synthetic destination cleanup failed.' }
+} finally { $portablePassword = $null }
+Assert-NotLink $sourceRoot
+Remove-Item -LiteralPath $sourceRoot -Recurse -Force
+if (Test-Path -LiteralPath $sourceRoot) { throw 'Synthetic source cleanup failed.' }
 # Every native invocation above has an explicit exit assertion. The last
 # intentionally rejected child may leave LASTEXITCODE=1 in the host.
 # GitHub Actions' Windows PowerShell wrapper otherwise propagates that stale

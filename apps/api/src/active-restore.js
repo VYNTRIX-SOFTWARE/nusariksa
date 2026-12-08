@@ -1,4 +1,5 @@
 import {randomBytes} from 'node:crypto';
+import {buildPortableEnvironment,environmentHash,choosePortableEnvironment} from './portable-restore-config.js';
 import {readFile,open,rename} from 'node:fs/promises';
 import {join} from 'node:path';
 import {parseEnv} from 'node:util';
@@ -24,12 +25,13 @@ export function recoveryDecision(layout,committed){
   if(layout==='original'&&!committed)return 'keep';
   throw Error('Inconsistent restore commit');
 }
-async function durable(path,data){
+async function durableBytes(path,data){
   const tmp=path+'.'+randomBytes(12).toString('hex')+'.tmp';
   const f=await open(tmp,'wx');
-  try{await f.writeFile(JSON.stringify(data));await f.sync();}finally{await f.close();}
+  try{await f.writeFile(data);await f.sync();}finally{await f.close();}
   await rename(tmp,path);
 }
+async function durable(path,data){await durableBytes(path,JSON.stringify(data));}
 async function optional(path){
   try{return JSON.parse(await readFile(path,'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw e;}
 }
@@ -64,8 +66,8 @@ async function swap(admin,j,direction){
   }catch(e){await c.query('ROLLBACK').catch(()=>{});throw e;}finally{c.release();}
   if(restoreLayout(j,await layout(admin,j))!==after)throw Error('Restore result mismatch');
 }
-async function verify(p,database,actor,password){
-  const env=parseEnv(await readFile(join(p.directory,'..','..','config','application.env'),'utf8'));
+async function verify(p,database,actor,password,environment){
+  const env=environment??parseEnv(await readFile(join(p.directory,'..','..','config','application.env'),'utf8'));
   const keys=configureEvidenceKeys({legacyKey:env.EVIDENCE_ENCRYPTION_KEY,keysJson:env.EVIDENCE_KEYRING,activeId:env.EVIDENCE_ACTIVE_KEY_ID});
   const key=readMfaKey(env.MFA_ENCRYPTION_KEY);
   const pool=new pg.Pool({connectionString:p.databaseUrl(p.superUrl,actor,password,database).href,connectionTimeoutMillis:10000});
@@ -75,8 +77,8 @@ async function verify(p,database,actor,password){
     return report.migrations;
   }finally{key.fill(0);await pool.end();}
 }
-async function verifyLive(p){
-  const count=await verify(p,live,ownerRole,p.owner.password);
+async function verifyLive(p,environment){
+  const count=await verify(p,live,ownerRole,p.owner.password,environment);
   await p.verifyRuntime(p.superUrl,runtimeRole,p.runtime.password,live,count);
 }
 async function noSessions(admin,name){
@@ -88,15 +90,32 @@ export async function activeRestore(p){
   const intent=join(directory,'intent.json'),prepared=join(directory,'prepared.json'),commit=join(directory,'commit.json');
   if(await optional(intent)||await optional(prepared)||await optional(commit))throw Error('Restore already pending');
   const pkg=join(directory,'package');
-  // Recheck key and credential identity within the privileged DB helper.
-  for(const [a,b] of [['application.env',join(directory,'..','..','config','application.env')],['provision.env',p.provisionFile]]){
-    if(!(await readFile(join(pkg,a))).equals(await readFile(b)))throw Error('Installation mismatch');
-  }
+  const configFile=join(directory,'..','..','config','application.env');
+  const original=await readFile(configFile);
+  const source=await readFile(join(pkg,'application.env'));
+  const matchingProvision=(await readFile(join(pkg,'provision.env'))).equals(await readFile(p.provisionFile));
+  let environment;
+  if(p.portable){
+    if(matchingProvision)throw Error('Use same-installation restore');
+    const targetConfig=JSON.parse(await readFile(join(directory,'..','..','config','server.json'),'utf8'));
+    if(targetConfig.mode!=='local')throw Error('Fresh local destination required');
+    // Only an uninitialized installation may adopt another installation's keys.
+    const fresh=new pg.Pool({connectionString:p.owner.href,connectionTimeoutMillis:10000});
+    try{
+      const {rows}=await fresh.query('SELECT (SELECT count(*)::int FROM institutions) AS institutions,(SELECT count(*)::int FROM users) AS users');
+      if(rows.length!==1||rows[0].institutions!==0||rows[0].users!==0)throw Error('Destination already initialized');
+    }finally{await fresh.end();}
+    const replacement=buildPortableEnvironment(parseEnv(original.toString('utf8')),parseEnv(source.toString('utf8')),p.runtime.href);
+    const meta={originalHash:environmentHash(original),replacementHash:environmentHash(replacement)};
+    await durableBytes(join(directory,'portable.env'),replacement);
+    await durable(join(directory,'portable.json'),meta);
+    environment=parseEnv(replacement);
+  }else if(!matchingProvision||!source.equals(original))throw Error('Installation mismatch');
   await noSessions(admin,live);
   const id=randomBytes(12).toString('hex'),n=recoveryNames(id),password=randomBytes(32).toString('hex');
   const rows=await layout(admin,{id});
   if(rows.length!==1||rows[0].owner!==ownerRole||!rows[0].connectable||!oid(rows[0].oid))throw Error('Unexpected original database');
-  const j={id,oldOid:rows[0].oid};
+  const j={id,oldOid:rows[0].oid,...(p.portable?{portable:true}:{})};
   await durable(intent,j);
   await admin.query("CREATE ROLE "+n.owner+" LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '"+password+"'");
   await admin.query('CREATE DATABASE '+n.candidate+' OWNER '+n.owner+' TEMPLATE template0');
@@ -106,7 +125,7 @@ export async function activeRestore(p){
   if(Object.values(isolation.rows[0]).some(Boolean))throw Error('Restore role not isolated');
   const u=p.databaseUrl(p.superUrl,n.owner,password,n.candidate);
   await p.run('pg_restore',['--no-owner','--no-acl','--single-transaction','--exit-on-error','--dbname='+n.candidate,join(pkg,'database.dump')],u,n.candidate);
-  await verify(p,n.candidate,n.owner,password);
+  await verify(p,n.candidate,n.owner,password,environment);
   const target=new pg.Pool({connectionString:p.databaseUrl(p.superUrl,'postgres',p.superUrl.password,n.candidate).href,connectionTimeoutMillis:10000});
   try{
     await target.query('REASSIGN OWNED BY '+n.owner+' TO '+ownerRole);
@@ -121,14 +140,14 @@ export async function activeRestore(p){
   await admin.query('ALTER DATABASE '+n.candidate+' OWNER TO '+ownerRole);
   await admin.query('GRANT CONNECT ON DATABASE '+n.candidate+' TO '+runtimeRole);
   await admin.query('DROP ROLE '+n.owner);
-  const count=await verify(p,n.candidate,ownerRole,p.owner.password);
+  const count=await verify(p,n.candidate,ownerRole,p.owner.password,environment);
   await p.verifyRuntime(p.superUrl,runtimeRole,p.runtime.password,n.candidate,count);
   j.candidateOid=(await layout(admin,j)).find(r=>r.datname===n.candidate)?.oid;
   if(restoreLayout(j,await layout(admin,j))!=='original')throw Error('Candidate identity mismatch');
   await durable(prepared,j);
   await noSessions(admin,live);
   await swap(admin,j,'activate');
-  await verifyLive(p);
+  await verifyLive(p,environment);
   // Persist commit before application may be enabled. After commit never roll
   // back automatically, because the application may have accepted new writes.
   await durable(commit,j);
@@ -139,10 +158,19 @@ export async function recoverActiveRestore(p){
   const j=await optional(join(directory,'intent.json'));
   const prepared=await optional(join(directory,'prepared.json'));
   const commit=await optional(join(directory,'commit.json'));
+  const portable=await optional(join(directory,'portable.json'));
+  if((j?.portable||prepared?.portable||commit?.portable)&&!portable)throw Error('Portable configuration journal missing');
+  if(commit&&Boolean(commit.portable)!==Boolean(portable))throw Error('Portable commit mismatch');
+  let environment;
+  if(portable){
+    const current=await readFile(join(directory,'..','..','config','application.env'));
+    const staged=await readFile(join(directory,'portable.env')).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
+    environment=parseEnv(choosePortableEnvironment(portable,current,staged,Boolean(commit)).toString('utf8'));
+  }
   await noSessions(admin,live);
   if(!j){
     if(prepared||commit)throw Error('Restore intent missing');
-    await verifyLive(p);
+    await verifyLive(p,environment);
     return;
   }
   recoveryNames(j.id);
@@ -152,14 +180,14 @@ export async function recoverActiveRestore(p){
     await checkOriginal(admin,j);
     // A crash during preparation can leave an inactive candidate; retain it
     // rather than delete an object whose OID was not durably captured.
-    await verifyLive(p);
+    await verifyLive(p,environment);
     console.log('PASS: original database verified; inspect any inactive preparation residue.');
     return;
   }
-  if(prepared.id!==j.id||prepared.oldOid!==j.oldOid)throw Error('Restore journal mismatch');
-  if(commit&&(commit.id!==prepared.id||commit.oldOid!==prepared.oldOid||commit.candidateOid!==prepared.candidateOid))throw Error('Restore commit mismatch');
+  if(prepared.id!==j.id||prepared.oldOid!==j.oldOid||Boolean(prepared.portable)!==Boolean(j.portable))throw Error('Restore journal mismatch');
+  if(commit&&(commit.id!==prepared.id||commit.oldOid!==prepared.oldOid||commit.candidateOid!==prepared.candidateOid||Boolean(commit.portable)!==Boolean(prepared.portable)))throw Error('Restore commit mismatch');
   const decision=recoveryDecision(restoreLayout(prepared,await layout(admin,prepared)),Boolean(commit));
   if(decision==='rollback')await swap(admin,prepared,'rollback');
-  await verifyLive(p);
+  await verifyLive(p,environment);
   console.log('PASS: interrupted restore resolved without discarding post-commit writes.');
 }
