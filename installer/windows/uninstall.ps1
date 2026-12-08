@@ -18,6 +18,7 @@ try {
         Assert-NotLink $DataRoot
         $lock = Open-ServerConfigurationLock $config
     }
+    if (Test-Path -LiteralPath (Join-Path $DataRoot 'admin\active-restore-pending')) { throw 'Active restore pending.' }
     # Verify ownership before modifying anything; never delete a colliding rule.
     $null = Assert-OwnedService $AppService $Wrapper
     $null = Assert-OwnedService $DbService (Join-Path $PgBin 'pg_ctl.exe')

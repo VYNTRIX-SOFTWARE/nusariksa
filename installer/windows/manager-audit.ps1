@@ -11,7 +11,7 @@ function Get-ManagerAuditDirectory {
     return $dir
 }
 function Write-ManagerAudit([string]$Directory,[Guid]$OperationId,
-    [ValidateSet('start','stop','restart','network','local','recover','backup','verify','diagnostics','rehearse','audit')][string]$Action,
+    [ValidateSet('start','stop','restart','network','local','recover','backup','verify','diagnostics','rehearse','audit','restore','restore-recover')][string]$Action,
     [ValidateSet('started','succeeded','failed')][string]$Result) {
     Assert-Admin
     Assert-AdminOnlyDirectory $Directory
@@ -45,7 +45,7 @@ function Read-ManagerAudit([string]$Directory) {
         if ($record.version -ne 1 -or $record.operation -cnotmatch '^[a-f0-9]{32}$' -or
             $record.actorSid -cnotmatch '^S-[0-9]+(-[0-9]+)+$' -or
             $record.utc -cnotmatch '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{7}Z$' -or
-            $record.action -cnotin @('start','stop','restart','network','local','recover','backup','verify','diagnostics','rehearse','audit') -or
+            $record.action -cnotin @('start','stop','restart','network','local','recover','backup','verify','diagnostics','rehearse','audit','restore','restore-recover') -or
             $record.result -cnotin @('started','succeeded','failed')) { throw 'Invalid audit record value.' }
         $time = [DateTime]::ParseExact($record.utc,'o',[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::RoundtripKind)
         $expected = $time.ToString('yyyyMMddHHmmssfffffff') + '-' + $record.operation + '-' + $record.result + '.json'
