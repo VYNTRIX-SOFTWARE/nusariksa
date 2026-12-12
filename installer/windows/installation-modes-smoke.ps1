@@ -273,6 +273,21 @@ if (Compare-Object $auditHashes $retainedAudit) { throw 'Manager journal changed
 Invoke-Setup '/MODE=standalone' $false
 if ((Get-FileHash -LiteralPath $keys).Hash -ne $before) { throw 'Retained data changed on blocked install.' }
 Write-Output 'PASS: headless server, collision and preserved data.'
+$retainedMarker = Join-Path $DataRoot 'admin\retained-installation.json'
+if (-not (Test-Path -LiteralPath $retainedMarker -PathType Leaf)) { throw 'Retained marker missing.' }
+Invoke-Setup '/MODE=server /REATTACH' $true
+Assert-Mode 'server'
+Wait-Ready
+Assert-ManagerStatus 'Running'
+$reattached = @(Get-CompletedRestore | Where-Object Name -notin $priorJournals)
+if ($reattached.Count -ne 1) { throw 'Reattached journal missing.' }
+Invoke-RestoreFixture 'rollback' $reattached[0].FullName
+if (Test-Path -LiteralPath $retainedMarker) { throw 'Retained marker not consumed.' }
+$reattachHashes = @($preservedFiles | ForEach-Object { (Get-FileHash -LiteralPath $_).Hash })
+if (Compare-Object $preservedHashes $reattachHashes) { throw 'Reattach changed keys or configuration.' }
+Invoke-Uninstall
+if (-not (Test-Path -LiteralPath $retainedMarker -PathType Leaf)) { throw 'Retained marker not recreated.' }
+Write-Output 'PASS: explicit reinstall reattached original database and preserved keys, OID and data.'
 # Fresh destination on the same disposable host: new cluster, credentials,
 # and keys. Source directory is retained unchanged while destination recovers.
 if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Hosted portable fixture required.' }

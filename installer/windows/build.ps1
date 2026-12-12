@@ -73,7 +73,7 @@ try {
         [IO.File]::WriteAllText((Join-Path $stage ('mode-' + $mode + '.txt')),$mode,(New-Object Text.UTF8Encoding($false)))
     }
     Copy-Item (Join-Path $PSScriptRoot 'WinSW-LICENSE.txt') (Join-Path $stage 'services\LICENSE.txt')
-    foreach ($name in @('dependencies.json','install.ps1','uninstall.ps1','common.ps1','bootstrap.ps1','bootstrap-wizard.ps1','configure-server.ps1','server-firewall.ps1','manager.ps1','manager-launch.ps1','manager-package-process.ps1','manager-audit.ps1')) {
+    foreach ($name in @('dependencies.json','install.ps1','reattach.ps1','uninstall.ps1','common.ps1','bootstrap.ps1','bootstrap-wizard.ps1','configure-server.ps1','server-firewall.ps1','manager.ps1','manager-launch.ps1','manager-package-process.ps1','manager-audit.ps1')) {
         Copy-Item (Join-Path $PSScriptRoot $name) (Join-Path $stage 'tools')
     }
     $app = Join-Path $stage 'application'
