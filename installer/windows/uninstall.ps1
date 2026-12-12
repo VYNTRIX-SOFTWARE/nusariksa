@@ -18,11 +18,16 @@ try {
         Assert-NotLink $DataRoot
         $lock = Open-ServerConfigurationLock $config
     }
-    if (Test-Path -LiteralPath (Join-Path $DataRoot 'admin\active-restore-pending')) { throw 'Active restore pending.' }
+    if ((Test-Path -LiteralPath (Join-Path $DataRoot 'admin\active-restore-pending')) -or (Test-Path -LiteralPath (Join-Path $config 'server-change-pending'))) { throw 'Pending maintenance transaction.' }
     # Verify ownership before modifying anything; never delete a colliding rule.
-    $null = Assert-OwnedService $AppService $Wrapper
-    $null = Assert-OwnedService $DbService (Join-Path $PgBin 'pg_ctl.exe')
+    $ownsApp = Assert-OwnedService $AppService $Wrapper
+    $ownsDb = Assert-OwnedService $DbService (Join-Path $PgBin 'pg_ctl.exe')
     $null = Get-OwnedRule
+    $retain = $false
+    if ($ownsApp -and $ownsDb -and (Test-Path -LiteralPath (Join-Path $config 'server.json'))) {
+        $transport = Get-Content -LiteralPath (Join-Path $config 'server.json') -Raw | ConvertFrom-Json
+        $retain = $transport.mode -ceq 'local'
+    }
     Remove-OwnedService $AppService $Wrapper
     Remove-OwnedRule
     Remove-OwnedService $DbService (Join-Path $PgBin 'pg_ctl.exe')
@@ -33,6 +38,11 @@ try {
         Start-Sleep -Seconds 1
     }
     if (Get-Service -Name $AppService,$DbService -ErrorAction SilentlyContinue) { throw 'Services still present after removal.' }
+    if ($retain) {
+        $modePath = Join-Path $AppRoot 'installation-mode.txt'
+        Assert-NotLink $modePath
+        Write-RetainedDataIdentity (Get-Content -LiteralPath $modePath -Raw)
+    }
     if (Test-Path -LiteralPath $wrapperConfig) {
         Assert-NotLink $wrapperConfig
         if (-not (Test-Path -LiteralPath $wrapperConfig -PathType Leaf)) { throw 'Unexpected service configuration path.' }

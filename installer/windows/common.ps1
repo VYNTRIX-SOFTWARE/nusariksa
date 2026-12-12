@@ -112,3 +112,55 @@ function Get-ConfigurationFileAccessPolicy([string]$Path) {
         protected=$acl.AreAccessRulesProtected; canonical=$acl.AreAccessRulesCanonical; rules=$rules} | ConvertTo-Json -Depth 5 -Compress)
 }
 
+
+# Retained data identity for explicit local reinstall. Not a signature;
+# administrators and the protected volume remain trusted.
+function Get-RetainedDataIdentity([string]$Mode) {
+    if ($Mode -cnotin @('server','standalone')) { throw 'Invalid retained mode.' }
+    Assert-NotLink $DataRoot
+    $admin = Join-Path $DataRoot 'admin'
+    Assert-NotLink $admin
+    foreach ($rule in (Get-Acl -LiteralPath $admin).GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])) {
+        if ($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin @('S-1-5-18','S-1-5-32-544')) { throw 'Unexpected retained admin ACL.' }
+    }
+    foreach ($dir in @('database','config','logs')) { Assert-NotLink (Join-Path $DataRoot $dir) }
+    foreach ($name in @('admin\active-restore-pending','config\server-change-pending','database\postmaster.pid')) {
+        if (Test-Path -LiteralPath (Join-Path $DataRoot $name)) { throw 'Pending transaction or database active.' }
+    }
+    $status = Join-Path $DataRoot 'installation-status.txt'
+    Assert-NotLink $status
+    if (-not (@(Get-Content -LiteralPath $status) -ccontains 'complete')) { throw 'Original installation incomplete.' }
+    $hashes = [ordered]@{}
+    foreach ($name in @('admin\provision.env','config\application.env','config\server.json','database\PG_VERSION','database\postgresql.conf','database\postgresql.auto.conf','database\pg_hba.conf')) {
+        $path = Join-Path $DataRoot $name
+        Assert-NotLink $path
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw 'Retained file missing.' }
+        $hashes[$name] = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+    }
+    if ((Get-Content -LiteralPath (Join-Path $DataRoot 'database\PG_VERSION') -Raw).Trim() -cne '17') { throw 'Unsupported PostgreSQL major.' }
+    $transport = Get-Content -LiteralPath (Join-Path $DataRoot 'config\server.json') -Raw | ConvertFrom-Json
+    if ($transport.mode -cne 'local' -or @($transport.PSObject.Properties.Name).Count -ne 1) { throw 'Reattach requires local transport.' }
+    $tablespaces = Join-Path $DataRoot 'database\pg_tblspc'
+    Assert-NotLink $tablespaces
+    if (@(Get-ChildItem -LiteralPath $tablespaces -Force).Count) { throw 'External tablespaces not supported.' }
+    return ([ordered]@{version=1;mode=$Mode;hashes=$hashes} | ConvertTo-Json -Depth 4 -Compress)
+}
+function Write-RetainedDataIdentity([string]$Mode) {
+    $identity = Get-RetainedDataIdentity $Mode
+    $target = Join-Path $DataRoot 'admin\retained-installation.json'
+    if (Test-Path -LiteralPath $target) { throw 'Retained marker already exists.' }
+    $temp = Join-Path $DataRoot ('admin\retained-' + [Guid]::NewGuid().ToString('N') + '.tmp')
+    $stream = [IO.File]::Open($temp,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+    try {
+        $bytes = [Text.Encoding]::UTF8.GetBytes($identity)
+        $stream.Write($bytes,0,$bytes.Length)
+        $stream.Flush($true)
+    } finally { $stream.Dispose() }
+    [IO.File]::Move($temp,$target)
+}
+function Assert-RetainedDataIdentity([string]$Mode) {
+    $identity = Get-RetainedDataIdentity $Mode
+    $target = Join-Path $DataRoot 'admin\retained-installation.json'
+    Assert-NotLink $target
+    if ((Get-Item -LiteralPath $target).Length -gt 4096 -or (Get-Content -LiteralPath $target -Raw) -cne $identity) { throw 'Retained identity mismatch.' }
+}

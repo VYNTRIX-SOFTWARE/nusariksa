@@ -55,6 +55,7 @@ var
   ModePage, ServerDesktopPage: TInputOptionWizardPage;
   InitialMode: Integer;
   InitialServerDesktop: Boolean;
+  ReattachRequested: Boolean;
 
 function IsStandalone(): Boolean;
 begin
@@ -87,7 +88,7 @@ end;
 
 function HasCollision(): Boolean;
 begin
-  Result := DirExists(ExpandConstant('{commonappdata}\NusaRiksa'))
+  Result := (not ReattachRequested and DirExists(ExpandConstant('{commonappdata}\NusaRiksa')))
     or FileExists(ExpandConstant('{commonappdata}\NusaRiksa'))
     or DirExists(ExpandConstant('{autopf}\NusaRiksa'))
     or FileExists(ExpandConstant('{autopf}\NusaRiksa'))
@@ -103,6 +104,7 @@ begin
   InitialMode := 0;
   InitialServerDesktop := False;
   SeenMode := False;
+  ReattachRequested := False;
   for I := 1 to ParamCount do begin
     Arg := Lowercase(ParamStr(I));
     if Pos('/mode=', Arg) = 1 then begin
@@ -120,10 +122,18 @@ begin
       end;
     end;
     if Arg = '/serverdesktop' then InitialServerDesktop := True;
+    if Arg = '/reattach' then begin
+      if ReattachRequested then exit;
+      ReattachRequested := True;
+    end;
   end;
   if InitialServerDesktop and (InitialMode <> 1) then begin
     Log('/SERVERDESKTOP requires /MODE=server.');
     exit;
+  end;
+  if ReattachRequested then begin
+    if not SeenMode or (InitialMode = 2) then exit;
+    if not FileExists(ExpandConstant('{commonappdata}\NusaRiksa\admin\retained-installation.json')) then exit;
   end;
   Result := not HasCollision();
   if not Result then
@@ -167,6 +177,10 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 var Installer: String; ExitCode: Integer;
 begin
   Result := '';
+  if ReattachRequested and ((ModePage.SelectedValueIndex <> InitialMode) or IsClient()) then begin
+    Result := 'Mode pemasangan ulang harus sama dengan mode data yang dipertahankan.';
+    exit;
+  end;
   if HasCollision() then begin
     Result := 'Instalasi atau data NusaRiksa sebelumnya ditemukan.';
     exit;
@@ -207,11 +221,14 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  if (CurStep = ssPostInstall) and HasServer() then
-    if not RunLocalScript('install.ps1') then begin
-      ProvisionFailed := True;
+  if (CurStep = ssPostInstall) and HasServer() then begin
+    if ReattachRequested then
+      ProvisionFailed := not RunLocalScript('reattach.ps1')
+    else
+      ProvisionFailed := not RunLocalScript('install.ps1');
+    if ProvisionFailed then
       RaiseException('Penyiapan layanan gagal. Data yang terbentuk tidak dihapus.');
-    end;
+  end;
 end;
 
 function GetCustomSetupExitCode(): Integer;
