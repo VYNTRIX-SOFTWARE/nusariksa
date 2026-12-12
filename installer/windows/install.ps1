@@ -1,7 +1,18 @@
+[CmdletBinding()]
+param([switch]$Reattach)
 . (Join-Path $PSScriptRoot 'common.ps1')
+. (Join-Path $PSScriptRoot 'server-firewall.ps1')
 Assert-Admin
 Assert-NotLink $AppRoot
-if ((Test-Path -LiteralPath $DataRoot) -or (Get-Service $DbService,$AppService -ErrorAction SilentlyContinue)) {
+if (Get-Service $DbService,$AppService -ErrorAction SilentlyContinue) { throw 'Managed service collision.' }
+if ($Reattach) {
+    Assert-NotLink $DataRoot
+    $modeMarker = Join-Path $AppRoot 'installation-mode.txt'
+    Assert-NotLink $modeMarker
+    $mode = Get-Content -LiteralPath $modeMarker -Raw
+    Assert-RetainedDataIdentity $mode
+    Assert-RuleScope ([pscustomobject]@{mode='local'})
+} elseif (Test-Path -LiteralPath $DataRoot) {
     throw 'Instalasi atau data sebelumnya ditemukan; instalasi baru tidak diizinkan.'
 }
 foreach ($port in @($DbPort,$AppPort)) {
@@ -13,12 +24,22 @@ $createdApp = $false
 $pwFile = $null
 $temporarySid = $null
 $stage = 'create-data-directory'
+$reattachLock = $null
 $journal = Join-Path $DataRoot 'installation-status.txt'
 function Set-InstallStage([string]$Name) {
     $script:stage = $Name
     [IO.File]::AppendAllText($journal,$Name + [Environment]::NewLine)
 }
 try {
+    if ($Reattach) {
+        $data = Join-Path $DataRoot 'database'
+        $config = Join-Path $DataRoot 'config'
+        $admin = Join-Path $DataRoot 'admin'
+        $logs = Join-Path $DataRoot 'logs'
+        $reattachLock = Open-ServerConfigurationLock $config
+        Assert-RetainedDataIdentity $mode
+        Set-InstallStage 'reattach-retained-data'
+    } else {
     New-Item -ItemType Directory -Path $DataRoot -ErrorAction Stop | Out-Null
     Assert-NotLink $DataRoot
     Invoke-Checked 'icacls.exe' @($DataRoot,'/inheritance:r','/grant:r','*S-1-5-18:(OI)(CI)F','*S-1-5-32-544:(OI)(CI)F') | Out-Null
@@ -53,6 +74,7 @@ try {
     Set-InstallStage 'configure-database'
     Add-Content -LiteralPath (Join-Path $data 'postgresql.conf') -Encoding Ascii -Value @("listen_addresses = '127.0.0.1'","port = $DbPort","password_encryption = 'scram-sha-256'","log_statement = 'none'")
     Write-PrivateText (Join-Path $data 'pg_hba.conf') ('host all all 127.0.0.1/32 scram-sha-256' + [Environment]::NewLine)
+    }
     Set-InstallStage 'register-database-service'
     Invoke-Checked (Join-Path $PgBin 'pg_ctl.exe') @('register','-N',$DbService,'-D',$data,'-S','auto') | Out-Null
     $createdDb = $true
@@ -69,8 +91,23 @@ try {
         Start-Sleep -Seconds 1
     }
     if (-not $ready) { throw 'Database belum siap.' }
-    Set-InstallStage 'provision-database'
+    # Verify that the database ready probe is the dedicated local listener.
+    $listeners = @(Get-NetTCPConnection -State Listen -LocalPort $DbPort -ErrorAction SilentlyContinue)
+    if ($listeners.Count -ne 1 -or $listeners[0].LocalAddress -ne '127.0.0.1') { throw 'Database listener is not local.' }
+    $listenerProcess = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $listeners[0].OwningProcess)
+    if (-not $listenerProcess -or $listenerProcess.ExecutablePath -ine (Join-Path $PgBin 'postgres.exe')) { throw 'Unexpected database listener.' }
+    Get-ChildItem Env: | Where-Object { $_.Name -match '^(NODE_OPTIONS|NODE_PATH|PG[A-Z0-9_]+|NR_(SUPER|OWNER|RUNTIME)_URL)$' } |
+        ForEach-Object { Remove-Item -LiteralPath ('Env:' + $_.Name) }
     $adminEnv = Join-Path $admin 'provision.env'
+    if ($Reattach) {
+        Set-InstallStage 'verify-retained-schema'
+        $appEnv = Join-Path $config 'application.env'
+        Get-ChildItem Env: | Where-Object { $_.Name -match '^(NODE_OPTIONS|NODE_PATH|PG[A-Z0-9_]+|NR_(SUPER|OWNER|RUNTIME)_URL)$' } |
+            ForEach-Object { Remove-Item -LiteralPath ('Env:' + $_.Name) }
+        & $Node (Join-Path $Application 'scripts\windows-reattach-verify.js') $adminEnv $appEnv
+        if ($LASTEXITCODE -ne 0) { throw 'Retained database is not compatible.' }
+    } else {
+    Set-InstallStage 'provision-database'
     $superUrl = "postgresql://postgres:$postgresPassword@127.0.0.1:$DbPort/postgres"
     $ownerUrl = "postgresql://nusariksa_owner:$ownerPassword@127.0.0.1:$DbPort/nusariksa"
     $runtimeUrl = "postgresql://nusariksa_app:$runtimePassword@127.0.0.1:$DbPort/nusariksa"
@@ -89,6 +126,7 @@ try {
     $appEnv = Join-Path $config 'application.env'
     $keyring = '{"v1":"' + $evidence + '"}'
     Write-PrivateText $appEnv (@("DATABASE_URL=$runtimeUrl","APP_ORIGIN=http://localhost:$AppPort","PORT=$AppPort",("EVIDENCE_KEYRING='" + $keyring + "'"),'EVIDENCE_ACTIVE_KEY_ID=v1',"MFA_ENCRYPTION_KEY=$mfa") -join [Environment]::NewLine)
+    }
     $exeXml = [Security.SecurityElement]::Escape($Node)
     $argsXml = [Security.SecurityElement]::Escape(('--env-file="' + $appEnv + '" "' + (Join-Path $Application 'scripts\windows-application.js') + '"'))
     $workXml = [Security.SecurityElement]::Escape($Application)
@@ -118,6 +156,12 @@ try {
     Set-InstallStage 'application-readiness'
     Wait-Ready
     Set-InstallStage 'complete'
+    if ($Reattach) {
+        $marker = Join-Path $admin 'retained-installation.json'
+        Assert-NotLink $marker
+        Remove-Item -LiteralPath $marker -Force
+        Write-Output 'PASS: retained installation reattached without migration.'
+    }
     Write-Output 'NusaRiksa: database dan layanan siap.'
 } catch {
     # Only fixed stage labels and exception types; never raw SQL, env or credentials.
@@ -128,6 +172,7 @@ try {
     if ($createdDb) { try { Remove-OwnedService $DbService (Join-Path $PgBin 'pg_ctl.exe') } catch { Write-Warning 'Layanan database perlu diperiksa.' } }
     throw ('Instalasi gagal pada tahap ' + $stage + '. Data dipertahankan; periksa installation-status.txt.')
 } finally {
+    if ($reattachLock) { $reattachLock.Dispose() }
     if ($pwFile -and (Test-Path -LiteralPath $pwFile)) { Remove-Item -LiteralPath $pwFile -Force }
     if ($temporarySid -and (Test-Path -LiteralPath $DataRoot)) {
         Invoke-Checked 'icacls.exe' @($DataRoot,'/remove:g',$temporarySid,'/T') | Out-Null
