@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory=$true)][ValidateSet('status','start','stop','restart','network','local','recover','backup','verify','diagnostics','rehearse','audit','restore','restore-recover')][string]$Action,[switch]$Interactive,[switch]$PasswordFromStdin,[string]$PackageDirectory,[switch]$ConfirmRestore)
+param([Parameter(Mandatory=$true)][ValidateSet('status','start','stop','restart','network','local','recover','backup','verify','diagnostics','rehearse','audit','restore','restore-recover','restore-portable')][string]$Action,[switch]$Interactive,[switch]$PasswordFromStdin,[string]$PackageDirectory,[switch]$ConfirmRestore)
 . (Join-Path $PSScriptRoot 'common.ps1')
 . (Join-Path $PSScriptRoot 'server-firewall.ps1')
 . (Join-Path $PSScriptRoot 'manager-package-process.ps1')
@@ -152,6 +152,38 @@ function Selected-Backup {
     Assert-NotLink $item.FullName
     return $item.FullName
 }
+function Apply-PortableRestoreConfiguration([string]$Pending) {
+    $metaPath = Join-Path $Pending 'portable.json'
+    $candidate = Join-Path $Pending 'portable.env'
+    $commitPath = Join-Path $Pending 'commit.json'
+    $destination = Join-Path $DataRoot 'config\application.env'
+    if (-not (Test-Path -LiteralPath $metaPath)) {
+        if (Test-Path -LiteralPath $candidate) { Assert-NotLink $candidate; Remove-Item -LiteralPath $candidate -Force }
+        return
+    }
+    Assert-NotLink $metaPath
+    Assert-NotLink $destination
+    $meta = Get-Content -LiteralPath $metaPath -Raw | ConvertFrom-Json
+    if ($meta.originalHash -cnotmatch '^[a-f0-9]{64}$' -or $meta.replacementHash -cnotmatch '^[a-f0-9]{64}$' -or $meta.originalHash -ceq $meta.replacementHash) { throw 'Invalid portable journal.' }
+    $actual = (Get-FileHash -LiteralPath $destination).Hash.ToLowerInvariant()
+    if (Test-Path -LiteralPath $commitPath) {
+        Assert-NotLink $commitPath
+        $commit = Get-Content -LiteralPath $commitPath -Raw | ConvertFrom-Json
+        if ($commit.portable -ne $true) { throw 'Invalid portable commit.' }
+        if ($actual -cne $meta.replacementHash) {
+            if ($actual -cne $meta.originalHash) { throw 'Destination configuration changed.' }
+            Assert-NotLink $candidate
+            if ((Get-FileHash -LiteralPath $candidate).Hash.ToLowerInvariant() -cne $meta.replacementHash) { throw 'Portable configuration hash mismatch.' }
+            $temp = Join-Path (Split-Path -Parent $destination) ('restore-' + [Guid]::NewGuid().ToString('N') + '.tmp')
+            try {
+                [IO.File]::WriteAllBytes($temp,[IO.File]::ReadAllBytes($candidate))
+                Replace-ConfigurationFile $temp $destination
+            } finally { if (Test-Path -LiteralPath $temp) { Assert-NotLink $temp; Remove-Item -LiteralPath $temp -Force } }
+        }
+        if ((Get-FileHash -LiteralPath $destination).Hash.ToLowerInvariant() -cne $meta.replacementHash) { throw 'Portable configuration not applied.' }
+    } elseif ($actual -cne $meta.originalHash) { throw 'Uncommitted restore changed configuration.' }
+    if (Test-Path -LiteralPath $candidate) { Assert-NotLink $candidate; Remove-Item -LiteralPath $candidate -Force }
+}
 function Complete-ActiveRestore {
     $transport = @(& $Node (Join-Path $Application 'scripts\windows-validate-transport.js') (Join-Path $DataRoot 'config'))
     if ($LASTEXITCODE -ne 0 -or $transport.Count -ne 1) { throw 'Invalid live transport.' }
@@ -200,9 +232,9 @@ try {
     # Do not let inherited Node options or PostgreSQL variables alter privileged helpers.
     Get-ChildItem Env: | Where-Object { $_.Name -match '^(NODE_OPTIONS|NODE_PATH|PG[A-Z0-9_]+|NR_(SUPER|OWNER|RUNTIME)_URL)$' } |
         ForEach-Object { Remove-Item -LiteralPath ('Env:' + $_.Name) }
-    if ($ConfirmRestore -and $Action -ne 'restore') { throw 'Invalid restore confirmation.' }
-    if ($Action -eq 'restore' -and -not ($Interactive -or $ConfirmRestore)) { throw 'Explicit restore confirmation required.' }
-    if (($PasswordFromStdin -or $PackageDirectory) -and $Action -notin @('backup','verify','rehearse','restore')) { throw 'Invalid backup parameters.' }
+    if ($ConfirmRestore -and $Action -notin @('restore','restore-portable')) { throw 'Invalid restore confirmation.' }
+    if ($Action -in @('restore','restore-portable') -and -not ($Interactive -or $ConfirmRestore)) { throw 'Explicit restore confirmation required.' }
+    if (($PasswordFromStdin -or $PackageDirectory) -and $Action -notin @('backup','verify','rehearse','restore','restore-portable')) { throw 'Invalid backup parameters.' }
     if ($PackageDirectory -and $Action -eq 'backup') { throw 'Backup destination is managed locally.' }
     Assert-NotLink $DataRoot
     $config = Join-Path $DataRoot 'config'
@@ -253,8 +285,13 @@ try {
                     Write-Host ('Listener port ' + $port + ': ' + @(Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue).Count)
                 }
             }
-            'restore' {
+            { $_ -in @('restore','restore-portable') } {
                 Assert-LocalDatabase
+                if ($Action -eq 'restore-portable') {
+                    if ((Get-Content -LiteralPath (Join-Path $config 'server.json') -Raw | ConvertFrom-Json).mode -cne 'local') { throw 'Portable restore requires a fresh local destination.' }
+                    if (@(Get-ChildItem -LiteralPath (Join-Path $DataRoot 'admin') -Directory | Where-Object Name -match '^active-restore-complete-').Count) { throw 'Destination already used for restore.' }
+                    if ($Interactive -and (Read-Host 'Pemulihan lintas instalasi hanya untuk instalasi baru belum bootstrap. Ketik PORTABLE') -cne 'PORTABLE') { throw 'Portable restore cancelled.' }
+                }
                 if ((ServiceStatus $AppService) -ne 'Running' -or (Get-CimInstance Win32_Service -Filter "Name='$AppService'").StartMode -ne 'Auto') { throw 'Restore requires normal running application.' }
                 if ($Interactive -and (Read-Host 'Restore mengganti data aktif. Data setelah backup tidak ikut dipulihkan. Ketik RESTORE') -cne 'RESTORE') { throw 'Restore cancelled.' }
                 $password = Get-BackupPassword
@@ -268,22 +305,24 @@ try {
                     Assert-AdminOnlyDirectory $work
                     Invoke-PackageTool 'open' $source $work $password
                     Get-BackupFiles $work
-                    foreach ($pair in @(@('application.env',(Join-Path $config 'application.env')),@('provision.env',(Join-Path $DataRoot 'admin\provision.env')))) {
+                    if ($Action -eq 'restore') { foreach ($pair in @(@('application.env',(Join-Path $config 'application.env')),@('provision.env',(Join-Path $DataRoot 'admin\provision.env')))) {
                         Assert-NotLink $pair[1]
                         if ((Get-FileHash -LiteralPath (Join-Path $work $pair[0])).Hash -cne (Get-FileHash -LiteralPath $pair[1]).Hash) { throw 'Restore requires matching installation credentials and keys.' }
-                    }
+                    } }
                     # Disable before stopping: reboot or service recovery cannot expose a partial cutover.
                     Set-Service -Name $AppService -StartupType Disabled
                     Stop-ManagedService $AppService
-                    Invoke-BackupTool 'restore' $restorePending
+                    Invoke-BackupTool $Action $restorePending
                 } finally {
                     $password = $null
                     if (Test-Path -LiteralPath $work) { Assert-AdminOnlyDirectory $work; Remove-Item -LiteralPath $work -Recurse -Force }
                 }
+                Apply-PortableRestoreConfiguration $restorePending
                 Complete-ActiveRestore
                 $completed = Join-Path (Split-Path -Parent $restorePending) ('active-restore-complete-' + [Guid]::NewGuid().ToString('N'))
                 [IO.Directory]::Move($restorePending,$completed)
                 Write-Host 'PASS: active restore completed; previous database retained.'
+                if ($Action -eq 'restore-portable') { Write-Host 'PASS: portable restore completed with destination credentials.' }
             }
             'restore-recover' {
                 Assert-AdminOnlyDirectory $restorePending
@@ -295,6 +334,7 @@ try {
                 Invoke-BackupTool 'restore-recover' $restorePending
                 $work = Join-Path $restorePending 'package'
                 if (Test-Path -LiteralPath $work) { Assert-AdminOnlyDirectory $work; Remove-Item -LiteralPath $work -Recurse -Force }
+                Apply-PortableRestoreConfiguration $restorePending
                 Complete-ActiveRestore
                 $completed = Join-Path (Split-Path -Parent $restorePending) ('active-restore-complete-' + [Guid]::NewGuid().ToString('N'))
                 [IO.Directory]::Move($restorePending,$completed)

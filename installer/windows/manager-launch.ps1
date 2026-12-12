@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory=$true)][ValidateSet('start','stop','restart','network','local','recover','backup','verify','diagnostics','rehearse','audit','restore','restore-recover')][string]$Action)
+param([Parameter(Mandatory=$true)][ValidateSet('start','stop','restart','network','local','recover','backup','verify','diagnostics','rehearse','audit','restore','restore-recover','restore-portable')][string]$Action)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $root = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'NusaRiksa'
