@@ -19,6 +19,7 @@ try {
         $lock = Open-ServerConfigurationLock $config
     }
     if ((Test-Path -LiteralPath (Join-Path $DataRoot 'admin\active-restore-pending')) -or (Test-Path -LiteralPath (Join-Path $config 'server-change-pending'))) { throw 'Pending maintenance transaction.' }
+    if (Test-Path -LiteralPath ($AppRoot + '-update-pending')) { throw 'Update recovery pending; rerun updater.' }
     # Verify ownership before modifying anything; never delete a colliding rule.
     $ownsApp = Assert-OwnedService $AppService $Wrapper
     $ownsDb = Assert-OwnedService $DbService (Join-Path $PgBin 'pg_ctl.exe')
