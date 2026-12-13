@@ -143,6 +143,7 @@ function Close-PreparedTransaction {
 }
 $configurationLock = Open-ServerConfigurationLock $ConfigRoot
 try {
+if (Test-Path -LiteralPath ($AppRoot + '-update-pending')) { throw 'Update recovery pending; rerun updater.' }
 if (Test-Path -LiteralPath (Join-Path $DataRoot 'admin\active-restore-pending')) { throw 'Active restore pending.' }
 if ($PSCmdlet.ParameterSetName -eq 'Recover') {
     if (-not (Test-Path -LiteralPath $Prepared)) { throw 'Tidak ada transaksi konfigurasi yang siap dipulihkan.' }
