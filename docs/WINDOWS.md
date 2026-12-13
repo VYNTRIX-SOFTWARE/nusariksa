@@ -96,3 +96,10 @@ Pada akhir instalasi baru Standalone/Server, pilih Buat akun administrator perta
 ### Identitas visual dan bahasa antarmuka
 
 Ikon EXE/Setup menggunakan logo resmi NusaRiksa (vektor brand kit) dengan resolusi 16, 24, 32, 48, 64 dan 128 piksel. Gambar wizard dan header berasal dari vektor yang sama. Tampilan wizard Inno dipertahankan agar alur penginstalan dan mode silent tetap kompatibel. Teks halaman utama, daftar pekerjaan, administrasi, asesmen, PADK, maturitas, register aset/risiko/insiden/vendor/temuan/pemulihan diringkas tanpa mengubah klaim regulasi, status data atau ID UI. Verifikasi visual UAT belum dilakukan.
+
+
+### Eksperimen paket pembaruan ringan (belum dapat dipasang)
+
+Build evaluasi mengukur ZIP internal yang hanya memuat application, tools, executable desktop/Manager dan ikon, tanpa runtime PostgreSQL, Node.js, WebView2, WinSW atau data pengguna. Manifest memuat identitas commit, ukuran dan SHA-256 setiap berkas; build membaca kembali isi ZIP dan memeriksa hash. Paket sementara ini tidak diunggah atau ditawarkan sebagai installer.
+
+Gerbang kompatibilitas membandingkan lock runtime, package-lock.json dan nama serta checksum seluruh migrasi. Perubahan skema, runtime atau dependency lock ditolak oleh jalur ringan awal. Kesamaan file ini bukan bukti autentisitas distribusi atau kesehatan database. Modul transaksi mensyaratkan preflight, jurnal tahan gangguan, penghentian akses, backup terverifikasi, penerapan, readiness dan rollback. Unit test menggunakan adapter sintetis; integrasi layanan Windows, kunci maintenance, backup nyata, recovery setelah reboot, pemeriksaan provenance, dan pengujian upgrade dua build masih diperlukan. Jangan gunakan paket internal untuk memperbarui instalasi aktif. Prosedur reattach yang terdokumentasi di atas tetap berlaku dan tidak berubah.
