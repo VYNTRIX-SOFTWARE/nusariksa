@@ -33,16 +33,24 @@ function Count-VerifiedBackup {
         }
     ).Count
 }
+# Expected nonzero exits are isolated in child process objects so the
+# surrounding PowerShell workflow does not inherit a stale LASTEXITCODE.
+function Invoke-UpdateFailureFixture([string]$SwitchName) {
+    if ($SwitchName -cnotin @('-TestFailAfterSwap','-TestInterruptAfterSwap')) { throw 'Invalid fixture switch.' }
+    $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $script + '" -Payload "' + $payload + '" -PayloadSha256 ' + $hash + ' ' + $SwitchName
+    $child = Start-Process -FilePath $ps -ArgumentList $arguments -Wait -PassThru -NoNewWindow
+    try { return $child.ExitCode } finally { $child.Dispose() }
+}
 $baseline = Count-VerifiedBackup
 Write-PrivateText $marker 'old-version-fixture'
-& $ps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $script -Payload $payload -PayloadSha256 $hash -TestFailAfterSwap
-if ($LASTEXITCODE -eq 0 -or (Test-Path -LiteralPath $pending) -or
+$rollbackExit = Invoke-UpdateFailureFixture '-TestFailAfterSwap'
+if ($rollbackExit -ne 1 -or (Test-Path -LiteralPath $pending) -or
     (Get-Content -LiteralPath $marker -Raw) -cne 'old-version-fixture' -or (Count-VerifiedBackup) -ne ($baseline+1)) { throw 'Rollback fixture failed.' }
 Assert-DataAndServices
 Write-Output 'PASS: automatic rollback after replacement preserves previous program, protected config and readiness.'
 
-& $ps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $script -Payload $payload -PayloadSha256 $hash -TestInterruptAfterSwap
-if ($LASTEXITCODE -ne 22 -or -not (Test-Path -LiteralPath $pending) -or (Test-Path -LiteralPath $marker) -or (Count-VerifiedBackup) -ne ($baseline+2)) { throw 'Interrupted update fixture failed.' }
+$interruptExit = Invoke-UpdateFailureFixture '-TestInterruptAfterSwap'
+if ($interruptExit -ne 22 -or -not (Test-Path -LiteralPath $pending) -or (Test-Path -LiteralPath $marker) -or (Count-VerifiedBackup) -ne ($baseline+2)) { throw 'Interrupted update fixture failed.' }
 foreach ($name in @($AppService,$DbService)) {
     if ((Get-Service $name).Status -ne 'Stopped' -or (Get-CimInstance Win32_Service -Filter "Name='$name'").StartMode -ne 'Disabled') { throw 'Interrupted update exposed services.' }
 }
