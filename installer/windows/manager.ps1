@@ -265,6 +265,7 @@ try {
         else { & $configure -Recover }
     } else {
         $lock = Open-ServerConfigurationLock $config
+        if (Test-Path -LiteralPath ($AppRoot + '-update-pending')) { throw 'Update recovery pending; rerun updater.' }
         if ((Test-Path -LiteralPath $restorePending) -and $Action -notin @('restore-recover','diagnostics','stop')) { throw 'Restore pending; use restore-recover.' }
         if ($Action -eq 'restore-recover' -and -not (Test-Path -LiteralPath $restorePending)) { throw 'No pending restore.' }
         if (Test-Path -LiteralPath (Join-Path $config 'server-change-pending')) { throw 'Pending server transaction; recover first.' }
