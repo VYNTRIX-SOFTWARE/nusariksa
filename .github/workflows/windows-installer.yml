@@ -21,6 +21,8 @@ jobs:
     timeout-minutes: 75
     outputs:
       artifact_id: ${{ steps.evaluation_upload.outputs.artifact-id }}
+      update_artifact_id: ${{ steps.update_upload.outputs.artifact-id }}
+      update_sha: ${{ steps.artifact_identity.outputs.update_sha }}
       installer_sha: ${{ steps.artifact_identity.outputs.installer_sha }}
       manifest_sha: ${{ steps.artifact_identity.outputs.manifest_sha }}
       head: ${{ steps.artifact_identity.outputs.head }}
@@ -116,6 +118,7 @@ jobs:
           "tree=$tree" >> $env:GITHUB_OUTPUT
           "installer_sha=$((Get-FileHash -LiteralPath dist/NusaRiksa-Setup-x64-evaluation.exe).Hash.ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           "manifest_sha=$((Get-FileHash -LiteralPath dist/SHA256SUMS.txt).Hash.ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "update_sha=$((Get-FileHash -LiteralPath dist/update/NusaRiksa-Update-x64-evaluation.exe).Hash.ToLowerInvariant())" >> $env:GITHUB_OUTPUT
       - name: Simpan artefak evaluasi
         id: evaluation_upload
         uses: actions/upload-artifact@v4
@@ -128,6 +131,17 @@ jobs:
             dist/NusaRiksa-sbom.cdx.json
           if-no-files-found: error
           # The contents are already compressed; avoid compressing again.
+          compression-level: 0
+          retention-days: ${{ github.ref == 'refs/heads/main' && 7 || 2 }}
+      - name: Simpan updater yang telah diuji secara terpisah
+        id: update_upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: nusariksa-windows-update-evaluation
+          path: |
+            dist/update/NusaRiksa-Update-x64-evaluation.exe
+            dist/update/SHA256SUMS.txt
+          if-no-files-found: error
           compression-level: 0
           retention-days: ${{ github.ref == 'refs/heads/main' && 7 || 2 }}
       - name: Verifikasi metadata artefak yang baru diunggah
@@ -197,3 +211,15 @@ jobs:
         run: |
           if (Test-Path -LiteralPath dist) { throw 'Independent checkout contains build output.' }
           .\installer\windows\verify-artifact.ps1 -ArtifactDirectory $env:INSPECTION_DIR -Independent -ExpectedHead $env:EXPECTED_HEAD -ExpectedTree $env:EXPECTED_TREE -ExpectedInstallerSha256 $env:EXPECTED_INSTALLER_SHA -ExpectedManifestSha256 $env:EXPECTED_MANIFEST_SHA
+
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.evaluation.outputs.update_artifact_id }}
+          path: ${{ runner.temp }}/nusariksa-independent-update
+          merge-multiple: true
+      - name: Verifikasi updater tanpa build lokal
+        shell: powershell
+        env:
+          UPDATE_DIR: ${{ runner.temp }}/nusariksa-independent-update
+          EXPECTED_UPDATE_SHA: ${{ needs.evaluation.outputs.update_sha }}
+        run: .\installer\windows\verify-update-artifact.ps1 -Directory $env:UPDATE_DIR -ExpectedSha256 $env:EXPECTED_UPDATE_SHA
