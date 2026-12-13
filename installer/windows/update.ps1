@@ -1,11 +1,11 @@
 [CmdletBinding()]
 param([Parameter(Mandatory=$true)][string]$Payload,
       [Parameter(Mandatory=$true)][string]$PayloadSha256,
-      [switch]$TestFailAfterSwap)
+      [switch]$TestFailAfterSwap,[switch]$TestInterruptAfterSwap)
 . (Join-Path $PSScriptRoot 'common.ps1')
 . (Join-Path $PSScriptRoot 'server-firewall.ps1')
 Assert-Admin
-if ($TestFailAfterSwap -and ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted')) { throw 'Test fixture only.' }
+if (($TestFailAfterSwap -or $TestInterruptAfterSwap) -and ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted')) { throw 'Test fixture only.' }
 $pending = $AppRoot + '-update-pending'
 $config = Join-Path $DataRoot 'config'
 $admin = Join-Path $DataRoot 'admin'
@@ -121,6 +121,8 @@ function Backup-ColdData {
             } else {
                 [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest))
                 [IO.File]::Copy($source,$dest,$false)
+                $copy = [IO.File]::Open($dest,[IO.FileMode]::Open,[IO.FileAccess]::Write,[IO.FileShare]::None)
+                try { $copy.Flush($true) } finally { $copy.Dispose() }
                 Assert-AdminDirectory $dest
                 $hash = (Get-FileHash -LiteralPath $source).Hash
                 if ((Get-FileHash -LiteralPath $dest).Hash -cne $hash) { throw 'Backup verification failed.' }
@@ -234,6 +236,7 @@ try {
             Move-Component (Join-Path $AppRoot $name) (Join-Path $previous $name)
             Move-Component (Join-Path $candidate $name) (Join-Path $AppRoot $name)
         }
+        if ($TestInterruptAfterSwap) { exit 22 }
         if ($TestFailAfterSwap) { throw 'Synthetic failure after replacement.' }
         Start-UpdateServices
         Assert-DatabaseCompatibility $AppRoot
