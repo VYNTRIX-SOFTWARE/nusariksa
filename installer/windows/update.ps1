@@ -41,7 +41,7 @@ function Stop-UpdateServices {
 function Start-UpdateServices {
     foreach ($name in @($DbService,$AppService)) {
         Set-Service -Name $name -StartupType Manual
-        Start-Service -Name $name
+        if ((Get-Service -Name $name).Status -ne 'Running') { Start-Service -Name $name }
     }
     Wait-Ready
 }
@@ -169,6 +169,7 @@ function Resolve-InterruptedUpdate {
         Complete-UpdateServices
     } elseif ($state -ceq 'rolled-back') {
         Start-UpdateServices
+        Assert-DatabaseCompatibility $AppRoot
         Complete-UpdateServices
     } else { throw 'Unknown update recovery state.' }
     # Keep the previous or failed binaries for administrator review.
@@ -182,7 +183,8 @@ try {
     if ($mode -cnotin @('standalone','server')) { throw 'Only local server or standalone update supported.' }
     $registry = Get-ItemProperty -LiteralPath 'HKLM:\Software\VYNTRIX\NusaRiksa' -Name InstallMode
     if ($registry.InstallMode -cne $mode) { throw 'Installation mode mismatch.' }
-    if ($mode -ceq 'server' -and -not (Test-Path -LiteralPath (Join-Path $AppRoot 'NusaRiksa.exe'))) {
+    if ($mode -ceq 'server' -and -not (Test-Path -LiteralPath (Join-Path $AppRoot 'NusaRiksa.exe')) -and
+        -not (Test-Path -LiteralPath (Join-Path $pending 'previous\NusaRiksa.exe'))) {
         $components = @($components | Where-Object { $_ -cne 'NusaRiksa.exe' })
     }
     if (-not (Assert-OwnedService $AppService $Wrapper) -or -not (Assert-OwnedService $DbService (Join-Path $PgBin 'pg_ctl.exe'))) { throw 'Invalid service ownership.' }
@@ -203,7 +205,10 @@ try {
     Assert-RuleScope $transport
     Assert-ClosedDesktop
     if (Test-Path -LiteralPath $pending) {
-        Resolve-InterruptedUpdate
+        try { Resolve-InterruptedUpdate } catch {
+            try { Stop-UpdateServices } catch {}
+            throw 'Update recovery required. Do not uninstall.'
+        }
         Write-Output 'Previous update transaction resolved. Run the updater again if required.'
         exit 21
     }
@@ -244,7 +249,12 @@ try {
         Resolve-InterruptedUpdate
         Write-Output 'PASS: compatible update committed; data and previous binaries retained.'
     } catch {
-        try { Resolve-InterruptedUpdate } catch { throw 'Update recovery required. Do not uninstall. Rerun the updater to recover.' }
-        throw 'Update not applied or rolled back. Existing data retained.'
+        $committed = (Test-Path -LiteralPath $statePath) -and (Get-Content -LiteralPath $statePath -Raw) -ceq 'committed'
+        try { Resolve-InterruptedUpdate } catch {
+            try { Stop-UpdateServices } catch {}
+            throw 'Update recovery required. Do not uninstall. Rerun the updater to recover.'
+        }
+        if ($committed) { Write-Output 'PASS: committed update finalized during recovery.' }
+        else { throw 'Update not applied or rolled back. Existing data retained.' }
     }
 } finally { if ($lock) { $lock.Dispose() } }
