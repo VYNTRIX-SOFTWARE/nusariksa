@@ -35,17 +35,14 @@ function Invoke-SetupFixture([string]$Attempt) {
         $p.Dispose()
     }
 }
-# Closing the old private pipe without a submission must not create an account.
-# A newly issued process-local code must differ and reject the previous code.
+# An abandoned private pipe cannot create an administrator. The next
+# process-local authorization must reject the previous code.
 $previous = Start-InitialSetupProcess
 try {
     $task = $previous.StandardOutput.ReadLineAsync()
     if (-not $task.Wait(15000)) { throw 'Previous setup status timeout.' }
     $oldState = $task.Result | ConvertFrom-Json
-    if ($oldState.status -cne 'ready' -or $oldState.code -cnotmatch '^[a-f0-9]{64}
-Invoke-SetupFixture 'configured'
-Write-Output 'PASS: installed initial setup pipe, default-code rejection, administrator creation and configured database protection.'
-) { throw 'Expected previous setup authorization.' }
+    if ($oldState.status -cne 'ready' -or $oldState.code -cnotmatch '^[a-f0-9]{64}$') { throw 'Expected previous setup authorization.' }
     $previous.StandardInput.Close()
     if (-not $previous.WaitForExit(10000) -or $previous.ExitCode -eq 0) { throw 'Abandoned authorization unexpectedly succeeded.' }
 } finally {
@@ -57,10 +54,7 @@ try {
     $task = $replacement.StandardOutput.ReadLineAsync()
     if (-not $task.Wait(15000)) { throw 'Replacement setup status timeout.' }
     $newState = $task.Result | ConvertFrom-Json
-    if ($newState.status -cne 'ready' -or $newState.code -cnotmatch '^[a-f0-9]{64}
-Invoke-SetupFixture 'configured'
-Write-Output 'PASS: installed initial setup pipe, default-code rejection, administrator creation and configured database protection.'
- -or $newState.code -ceq $oldState.code) { throw 'Replacement authorization invalid.' }
+    if ($newState.status -cne 'ready' -or $newState.code -cnotmatch '^[a-f0-9]{64}$' -or $newState.code -ceq $oldState.code) { throw 'Replacement authorization invalid.' }
     $json = ConvertTo-Json -Compress -InputObject @{
         institutionName='Recovery Fixture BPR';institutionKind='BPR';email='recovery-fixture@example.test'
         password='Synthetic-manager-recovery-fixture-2026';confirmation='Synthetic-manager-recovery-fixture-2026';code=$oldState.code
