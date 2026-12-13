@@ -259,6 +259,7 @@ $configBefore = (Get-FileHash -LiteralPath $serverConfig).Hash
 Restart-Service -Name $AppService
 Wait-Ready
 if ((Get-FileHash -LiteralPath $keys).Hash -ne $before -or (Get-FileHash -LiteralPath $serverConfig).Hash -ne $configBefore) { throw 'Config changed after restart.' }
+& (Join-Path $PSScriptRoot 'update-smoke.ps1')
 $p = Start-Process -FilePath (Join-Path $AppRoot 'unins000.exe') -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
 if ($p.ExitCode -ne 0) { throw 'Uninstall failed.' }
 for ($attempt = 0; $attempt -lt 30 -and (Test-Path -LiteralPath $AppRoot); $attempt++) {
