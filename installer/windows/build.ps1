@@ -132,9 +132,17 @@ try {
     Run 'git' @('-C',$root,'archive','--format=zip','--output',(Join-Path $out 'NusaRiksa-source.zip'),'HEAD')
     $head = & git -C $root rev-parse HEAD
     if ($LASTEXITCODE -ne 0) { throw 'HEAD read failed.' }
-    # Exercise the lightweight packaging format, but do not publish it as an
-    # installable update until the real Windows transaction adapter is tested.
-    & (Join-Path $PSScriptRoot 'build-update-payload.ps1') -Stage $stage -Output (Join-Path $work 'upgrade-payload.zip') -SourceCommit $head -Icon (Join-Path $desktop 'icons\icon.ico')
+    $updateDir = Join-Path $out 'update'
+    $updateWork = Join-Path $out 'update-work'
+    New-Item -ItemType Directory -Path $updateDir,$updateWork -Force | Out-Null
+    $payload = Join-Path $updateWork 'upgrade-payload.zip'
+    & (Join-Path $PSScriptRoot 'build-update-payload.ps1') -Stage $stage -Output $payload -SourceCommit $head -Icon (Join-Path $desktop 'icons\icon.ico')
+    $payloadHash = (Get-FileHash -LiteralPath $payload -Algorithm SHA256).Hash.ToLowerInvariant()
+    Run $compiler @("/DPayload=$payload","/DPayloadSha256=$payloadHash","/DOutputPath=$updateDir",(Join-Path $PSScriptRoot 'nusariksa-update.iss'))
+    $updater = Join-Path $updateDir 'NusaRiksa-Update-x64-evaluation.exe'
+    if (-not (Test-Path -LiteralPath $updater -PathType Leaf)) { throw 'Update installer missing.' }
+    $updateHash = (Get-FileHash -LiteralPath $updater -Algorithm SHA256).Hash.ToLowerInvariant()
+    [IO.File]::WriteAllText((Join-Path $updateDir 'SHA256SUMS.txt'),($updateHash + '  NusaRiksa-Update-x64-evaluation.exe' + [Environment]::NewLine),(New-Object Text.UTF8Encoding($false)))
     $tree = & git -C $root rev-parse 'HEAD^{tree}'
     if ($LASTEXITCODE -ne 0) { throw 'Tree read failed.' }
     $sbom = Join-Path $out 'NusaRiksa-sbom.cdx.json'
