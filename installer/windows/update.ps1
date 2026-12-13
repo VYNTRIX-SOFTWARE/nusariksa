@@ -139,8 +139,11 @@ function Resolve-InterruptedUpdate {
     $state = Get-Content -LiteralPath $statePath -Raw
     if ($state -ceq 'committed') {
         Start-UpdateServices
+        Assert-DatabaseCompatibility $AppRoot
         Complete-UpdateServices
-    } elseif ($state -ceq 'prepared' -or $state -ceq 'maintenance' -or $state -ceq 'swapping' -or $state -ceq 'rolling-back') {
+    } elseif ($state -ceq 'prepared') {
+        # No services or live components have been changed.
+    } elseif ($state -ceq 'maintenance' -or $state -ceq 'swapping' -or $state -ceq 'rolling-back') {
         Assert-ClosedDesktop
         Set-UpdateState 'rolling-back'
         Stop-UpdateServices
@@ -159,8 +162,9 @@ function Resolve-InterruptedUpdate {
             }
         }
         Start-UpdateServices
-        Complete-UpdateServices
+        Assert-DatabaseCompatibility $AppRoot
         Set-UpdateState 'rolled-back'
+        Complete-UpdateServices
     } elseif ($state -ceq 'rolled-back') {
         Start-UpdateServices
         Complete-UpdateServices
@@ -188,6 +192,10 @@ try {
     foreach ($path in @((Join-Path $admin 'active-restore-pending'),(Join-Path $config 'server-change-pending'))) {
         if (Test-Path -LiteralPath $path) { throw 'Other maintenance transaction pending.' }
     }
+    foreach ($name in @('admin\provision.env','config\application.env','config\server.json','database\PG_VERSION','database\pg_tblspc')) { Assert-NotLink (Join-Path $DataRoot $name) }
+    if (@(Get-ChildItem -LiteralPath (Join-Path $DataRoot 'database\pg_tblspc') -Force).Count) { throw 'External tablespaces are not supported.' }
+    if ((Get-Content -LiteralPath (Join-Path $DataRoot 'database\PG_VERSION') -Raw).Trim() -cne '17') { throw 'Unsupported PostgreSQL major.' }
+    Get-ChildItem Env: | Where-Object { $_.Name -match '^(NODE_OPTIONS|NODE_PATH|PG[A-Z0-9_]+|DATABASE_URL|NR_(SUPER|OWNER|RUNTIME)_URL)$' } | ForEach-Object { Remove-Item -LiteralPath ('Env:' + $_.Name) }
     $transport = Get-Content -LiteralPath (Join-Path $config 'server.json') -Raw | ConvertFrom-Json
     if ($transport.mode -cne 'local') { throw 'Return transport to local mode before update.' }
     Assert-RuleScope $transport
@@ -201,9 +209,9 @@ try {
         if ((Get-Service $name).Status -ne 'Running' -or (Get-CimInstance Win32_Service -Filter "Name='$name'").StartMode -ne 'Auto') { throw 'Healthy installation required.' }
     }
     Wait-Ready
-    Get-ChildItem Env: | Where-Object { $_.Name -match '^(NODE_OPTIONS|NODE_PATH|PG[A-Z0-9_]+|DATABASE_URL|NR_(SUPER|OWNER|RUNTIME)_URL)$' } |
-        ForEach-Object { Remove-Item -LiteralPath ('Env:' + $_.Name) }
+    # A fixed sibling directory is reserved by the exclusive maintenance lock.
     [void][IO.Directory]::CreateDirectory($pending)
+    Assert-NotLink $pending
     Set-UpdateState 'prepared'
     $candidate = Join-Path $pending 'candidate'
     $previous = Join-Path $pending 'previous'
@@ -230,7 +238,6 @@ try {
         Start-UpdateServices
         Assert-DatabaseCompatibility $AppRoot
         Set-UpdateState 'committed'
-        Complete-UpdateServices
         Resolve-InterruptedUpdate
         Write-Output 'PASS: compatible update committed; data and previous binaries retained.'
     } catch {
