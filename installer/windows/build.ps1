@@ -132,6 +132,9 @@ try {
     Run 'git' @('-C',$root,'archive','--format=zip','--output',(Join-Path $out 'NusaRiksa-source.zip'),'HEAD')
     $head = & git -C $root rev-parse HEAD
     if ($LASTEXITCODE -ne 0) { throw 'HEAD read failed.' }
+    # Exercise the lightweight packaging format, but do not publish it as an
+    # installable update until the real Windows transaction adapter is tested.
+    & (Join-Path $PSScriptRoot 'build-update-payload.ps1') -Stage $stage -Output (Join-Path $work 'upgrade-payload.zip') -SourceCommit $head -Icon (Join-Path $desktop 'icons\icon.ico')
     $tree = & git -C $root rev-parse 'HEAD^{tree}'
     if ($LASTEXITCODE -ne 0) { throw 'Tree read failed.' }
     $sbom = Join-Path $out 'NusaRiksa-sbom.cdx.json'
