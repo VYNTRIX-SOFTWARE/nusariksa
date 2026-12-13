@@ -21,7 +21,7 @@ fn connection_origin(url: &Url) -> bool {
 }
 
 
-fn canonical_origin(raw: &str) -> Result<Url, String> {
+fn canonical_origin(raw: &str, local: &str) -> Result<Url, String> {
     let raw = raw.trim();
     if raw.len() > 512 || raw.contains('\\') || raw.chars().any(char::is_control) {
         return Err("Alamat server tidak valid.".into());
@@ -35,7 +35,7 @@ fn canonical_origin(raw: &str) -> Result<Url, String> {
         return Err("Masukkan origin server saja, tanpa path atau kredensial.".into());
     }
     let host = url.host_str().unwrap_or("").trim_end_matches('.').to_ascii_lowercase();
-    if url.scheme() == "http" && url.as_str() == format!("{LOCAL}/") {
+    if url.scheme() == "http" && url.as_str() == format!("{local}/") {
         return Ok(url);
     }
     if url.scheme() != "https" || host == "localhost" || host.ends_with(".localhost") {
@@ -58,8 +58,30 @@ fn installed_client() -> Result<bool, String> {
     }
 }
 
-fn origin_for_mode(raw: &str, client: bool) -> Result<Url, String> {
-    let origin = canonical_origin(raw)?;
+fn local_origin_from_port(raw: &str) -> Result<String, String> {
+    let port: u16 = raw.parse().map_err(|_| "Port lokal tidak valid.".to_owned())?;
+    if !(3000..=3099).contains(&port) || raw != port.to_string() {
+        return Err("Port lokal tidak valid.".into());
+    }
+    Ok(format!("http://localhost:{port}"))
+}
+
+fn installed_local_origin() -> Result<String, String> {
+    let exe = std::env::current_exe().map_err(|_| "Lokasi aplikasi tidak diketahui.".to_owned())?;
+    let dir = exe.parent().ok_or("Lokasi aplikasi tidak diketahui.")?;
+    let marker = dir.join("local-port.txt");
+    match fs::symlink_metadata(&marker) {
+        Ok(meta) if meta.is_file() && !meta.file_type().is_symlink() && meta.len() == 4 => {
+            let value = fs::read_to_string(marker).map_err(|_| "Port lokal tidak dapat dibaca.".to_owned())?;
+            local_origin_from_port(&value)
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound && !dir.join("installation-mode.txt").exists() => Ok(LOCAL.into()),
+        _ => Err("Konfigurasi port instalasi tidak tersedia.".into()),
+    }
+}
+
+fn origin_for_mode(raw: &str, client: bool, local: &str) -> Result<Url, String> {
+    let origin = canonical_origin(raw, local)?;
     if client && origin.scheme() != "https" {
         return Err("Client memerlukan alamat HTTPS server lembaga.".into());
     }
@@ -107,16 +129,20 @@ fn config_path(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 #[tauri::command]
-fn saved_origin(window: WebviewWindow, app: AppHandle) -> Result<String, String> {
+fn saved_origin(window: WebviewWindow, app: AppHandle, local_only: Option<bool>) -> Result<String, String> {
     require_connection(&window)?;
     let client = installed_client()?;
+    let local = if client { String::new() } else { installed_local_origin()? };
+    if local_only.unwrap_or(false) { return Ok(local); }
     let path = config_path(&app)?;
     match fs::metadata(&path) {
         Ok(meta) if meta.len() <= 512 => {
             let raw = fs::read_to_string(path).map_err(|_| "Konfigurasi tidak dapat dibaca.".to_owned())?;
-            origin_for_mode(&raw, client).map(|url| url.origin().ascii_serialization())
+            // A saved local port can become stale after a fresh install.
+            if !client && raw.starts_with("http://localhost:") { return Ok(local); }
+            origin_for_mode(&raw, client, &local).map(|url| url.origin().ascii_serialization())
         }
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(if client { String::new() } else { LOCAL.into() }),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(local),
         _ => Err("Konfigurasi koneksi tidak valid.".into()),
     }
 }
@@ -151,7 +177,9 @@ async fn probe(origin: &Url) -> Result<(), String> {
 #[tauri::command]
 async fn connect_server(window: WebviewWindow, app: AppHandle, address: String) -> Result<(), String> {
     require_connection(&window)?;
-    let origin = origin_for_mode(&address, installed_client()?)?;
+    let client = installed_client()?;
+    let local = if client { String::new() } else { installed_local_origin()? };
+    let origin = origin_for_mode(&address, client, &local)?;
     if CONNECTING.swap(true, Ordering::AcqRel) {
         return Err("Pemeriksaan koneksi sedang berlangsung.".into());
     }
@@ -223,8 +251,8 @@ mod tests {
     use super::*;
     #[test]
     fn origin_policy() {
-        assert!(canonical_origin(LOCAL).is_ok());
-        assert!(canonical_origin("https://nusariksa.example.test:8443").is_ok());
+        assert!(canonical_origin(LOCAL, LOCAL).is_ok());
+        assert!(canonical_origin("https://nusariksa.example.test:8443", LOCAL).is_ok());
         for raw in [
             "http://192.168.1.1:3000", "http://127.0.0.1:3000",
             "http://localhost:3001", "https://tauri.localhost",
@@ -233,19 +261,24 @@ mod tests {
             "https://example.test/?token=1", "https://example.test/#x",
             "file:///C:/Windows", "javascript:alert(1)", "https://example.test\\@evil.test",
         ] {
-            assert!(canonical_origin(raw).is_err(), "{raw}");
+            assert!(canonical_origin(raw, LOCAL).is_err(), "{raw}");
         }
     }
     #[test]
     fn client_requires_https() {
-        assert!(origin_for_mode(LOCAL, true).is_err());
-        assert!(origin_for_mode(LOCAL, false).is_ok());
-        assert!(origin_for_mode("https://bank.example.test:8443", true).is_ok());
-        assert!(origin_for_mode("http://192.168.1.2:3000", true).is_err());
+        assert!(origin_for_mode(LOCAL, true, LOCAL).is_err());
+        assert!(origin_for_mode(LOCAL, false, LOCAL).is_ok());
+        let alternate = local_origin_from_port("3001").unwrap();
+        assert!(origin_for_mode(&alternate, false, &alternate).is_ok());
+        assert!(origin_for_mode(LOCAL, false, &alternate).is_err());
+        assert!(origin_for_mode(&alternate, true, &alternate).is_err());
+        for invalid in ["2999", "3100", "03001", "3001\n"] { assert!(local_origin_from_port(invalid).is_err()); }
+        assert!(origin_for_mode("https://bank.example.test:8443", true, LOCAL).is_ok());
+        assert!(origin_for_mode("http://192.168.1.2:3000", true, LOCAL).is_err());
     }
     #[test]
     fn navigation_and_download_policy() {
-        let origin = canonical_origin("https://bank.example.test:8443").unwrap();
+        let origin = canonical_origin("https://bank.example.test:8443", LOCAL).unwrap();
         for url in ["https://bank.example.test:8443/", "https://bank.example.test:8443/report.pdf"] {
             assert!(allowed_navigation(&Url::parse(url).unwrap(), &origin));
         }

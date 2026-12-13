@@ -1,3 +1,4 @@
+import {validDbPort,validLocalOrigin} from '../apps/api/src/windows-ports.js';
 // Read-only verification before application service registration.
 import {readFile} from 'node:fs/promises';
 import {parseEnv} from 'node:util';
@@ -9,7 +10,7 @@ import {inspectReleaseDatabase} from '../apps/api/src/runtime-readiness.js';
 let owner,runtime,mfa,keys;
 function connection(raw,actor){
   const u=new URL(raw);
-  if(u.protocol!=='postgresql:'||u.hostname!=='127.0.0.1'||u.port!=='55432'||u.username!==actor||u.pathname!=='/nusariksa'||u.search||u.hash||!/^[0-9a-f]{64}$/.test(u.password))throw Error('Invalid retained connection');
+  if(u.protocol!=='postgresql:'||u.hostname!=='127.0.0.1'||!validDbPort(u.port)||u.username!==actor||u.pathname!=='/nusariksa'||u.search||u.hash||!/^[0-9a-f]{64}$/.test(u.password))throw Error('Invalid retained connection');
   return u.href;
 }
 try{
@@ -17,7 +18,7 @@ try{
   const provision=parseEnv(await readFile(process.argv[2],'utf8'));
   const env=parseEnv(await readFile(process.argv[3],'utf8'));
   const ownerUrl=connection(provision.NR_OWNER_URL,'nusariksa_owner'),runtimeUrl=connection(provision.NR_RUNTIME_URL,'nusariksa_app');
-  if(env.DATABASE_URL!==runtimeUrl||env.APP_ORIGIN!=='http://localhost:3000'||env.PORT!=='3000')throw Error('Unexpected retained configuration');
+  if(env.DATABASE_URL!==runtimeUrl||!validLocalOrigin(env.APP_ORIGIN,env.PORT)||new URL(ownerUrl).port!==new URL(runtimeUrl).port)throw Error('Unexpected retained configuration');
   keys=configureEvidenceKeys({legacyKey:env.EVIDENCE_ENCRYPTION_KEY,keysJson:env.EVIDENCE_KEYRING,activeId:env.EVIDENCE_ACTIVE_KEY_ID});
   if(!keys)throw Error('Missing evidence keys');
   mfa=readMfaKey(env.MFA_ENCRYPTION_KEY);

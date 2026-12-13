@@ -24,6 +24,7 @@ if ($Action -eq 'status') {
     [Console]::Out.WriteLine((ConvertTo-Json -InputObject $snapshot -Compress))
     exit 0
 }
+Read-InstalledPorts
 function Stop-ManagedService([string]$Name) {
     $s = Get-Service -Name $Name
     if ($s.Status -ne 'Stopped') { Stop-Service -Name $Name; $s.WaitForStatus('Stopped',[TimeSpan]::FromSeconds(40)) }
@@ -88,7 +89,7 @@ function Get-BackupFiles([string]$Directory) {
     & (Join-Path $PgBin 'pg_restore.exe') --list (Join-Path $Directory 'database.dump') 2>$null | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Backup archive is unreadable.' }
     # Reuse transport validation for SAN, certificate/key match and configured LAN policy.
-    & $Node (Join-Path $Application 'scripts\windows-validate-transport.js') $Directory | Out-Null
+    & $Node (Join-Path $Application 'scripts\windows-validate-transport.js') $Directory ([string]$AppPort) ([string]$DbPort) | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Backup transport configuration is invalid.' }
 }
 function Latest-Backup {
@@ -185,7 +186,7 @@ function Apply-PortableRestoreConfiguration([string]$Pending) {
     if (Test-Path -LiteralPath $candidate) { Assert-NotLink $candidate; Remove-Item -LiteralPath $candidate -Force }
 }
 function Complete-ActiveRestore {
-    $transport = @(& $Node (Join-Path $Application 'scripts\windows-validate-transport.js') (Join-Path $DataRoot 'config'))
+    $transport = @(& $Node (Join-Path $Application 'scripts\windows-validate-transport.js') (Join-Path $DataRoot 'config') ([string]$AppPort) ([string]$DbPort))
     if ($LASTEXITCODE -ne 0 -or $transport.Count -ne 1) { throw 'Invalid live transport.' }
     $settings = $transport[0] | ConvertFrom-Json
     Assert-RuleScope $settings

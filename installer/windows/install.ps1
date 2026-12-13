@@ -1,5 +1,6 @@
 [CmdletBinding()]
-param([switch]$Reattach)
+param([switch]$Reattach,[switch]$Repair)
+if ($Repair) { $Reattach = $true }
 . (Join-Path $PSScriptRoot 'common.ps1')
 . (Join-Path $PSScriptRoot 'server-firewall.ps1')
 Assert-Admin
@@ -10,15 +11,21 @@ if ($Reattach) {
     $modeMarker = Join-Path $AppRoot 'installation-mode.txt'
     Assert-NotLink $modeMarker
     $mode = Get-Content -LiteralPath $modeMarker -Raw
-    Assert-RetainedDataIdentity $mode
+    Assert-RetainedDataIdentity $mode -AllowIncomplete:$Repair
     Assert-RuleScope ([pscustomobject]@{mode='local'})
 } elseif (Test-Path -LiteralPath $DataRoot) {
     throw 'Instalasi atau data sebelumnya ditemukan; instalasi baru tidak diizinkan.'
 }
-foreach ($port in @($DbPort,$AppPort)) {
-    $listener = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback,$port)
-    try { $listener.Start() } catch { throw "Port $port sudah digunakan." } finally { $listener.Stop() }
+if ($Reattach) {
+    Read-InstalledPorts
+    foreach ($port in @($DbPort,$AppPort)) {
+        if (-not (Test-LocalPortAvailable $port)) { throw "Port instalasi lama $port sudah digunakan; data dipertahankan." }
+    }
+} else {
+    $DbPort = Find-LocalPort 55432 55531
+    $AppPort = Find-LocalPort 3000 3099
 }
+Write-Output "Port lokal: aplikasi $AppPort, database $DbPort."
 $createdDb = $false
 $createdApp = $false
 $pwFile = $null
@@ -37,7 +44,7 @@ try {
         $admin = Join-Path $DataRoot 'admin'
         $logs = Join-Path $DataRoot 'logs'
         $reattachLock = Open-ServerConfigurationLock $config
-        Assert-RetainedDataIdentity $mode
+        Assert-RetainedDataIdentity $mode -AllowIncomplete:$Repair
         Set-InstallStage 'reattach-retained-data'
     } else {
     New-Item -ItemType Directory -Path $DataRoot -ErrorAction Stop | Out-Null
@@ -127,8 +134,12 @@ try {
     $keyring = '{"v1":"' + $evidence + '"}'
     Write-PrivateText $appEnv (@("DATABASE_URL=$runtimeUrl","APP_ORIGIN=http://localhost:$AppPort","PORT=$AppPort",("EVIDENCE_KEYRING='" + $keyring + "'"),'EVIDENCE_ACTIVE_KEY_ID=v1',"MFA_ENCRYPTION_KEY=$mfa") -join [Environment]::NewLine)
     }
+    # The non-secret desktop origin is protected by Program Files ACL.
+    $portMarker = Join-Path $AppRoot 'local-port.txt'
+    if (Test-Path -LiteralPath $portMarker) { Assert-NotLink $portMarker }
+    Write-PrivateText $portMarker ([string]$AppPort)
     $exeXml = [Security.SecurityElement]::Escape($Node)
-    $argsXml = [Security.SecurityElement]::Escape(('--env-file="' + $appEnv + '" "' + (Join-Path $Application 'scripts\windows-application.js') + '"'))
+    $argsXml = [Security.SecurityElement]::Escape(('"' + (Join-Path $Application 'scripts\windows-application.js') + '"'))
     $workXml = [Security.SecurityElement]::Escape($Application)
     $logXml = [Security.SecurityElement]::Escape($logs)
     $xml = @"
@@ -137,6 +148,8 @@ try {
   <description>Layanan aplikasi NusaRiksa</description>
   <executable>$exeXml</executable><arguments>$argsXml</arguments>
   <workingdirectory>$workXml</workingdirectory>
+  <env name="NODE_OPTIONS" value=""/>
+  <env name="NODE_PATH" value=""/>
   <logpath>$logXml</logpath><log mode="roll"/>
   <depend>$DbService</depend><startmode>Automatic</startmode>
   <stoptimeout>20sec</stoptimeout>
@@ -161,12 +174,16 @@ try {
         Assert-NotLink $marker
         Remove-Item -LiteralPath $marker -Force
         Write-Output 'PASS: retained installation reattached without migration.'
+        if ($Repair) { Write-Output 'PASS: failed installation repaired without migration or data reset.' }
     }
     Write-Output 'NusaRiksa: database dan layanan siap.'
 } catch {
     # Only fixed stage labels and exception types; never raw SQL, env or credentials.
     if (Test-Path -LiteralPath $journal) {
         [IO.File]::AppendAllText($journal,('FAILED ' + $stage + ' ' + $_.Exception.GetType().Name + [Environment]::NewLine))
+        if ($stage -eq 'application-readiness' -and $_.Exception.Message -cmatch '^Aplikasi belum siap\. Readiness: (no-response|[0-9]{3}|[A-Za-z]{1,40})$') {
+            [IO.File]::AppendAllText($journal,('READINESS ' + $Matches[1] + [Environment]::NewLine))
+        }
     }
     if ($createdApp) { try { Remove-OwnedService $AppService $Wrapper } catch { Write-Warning 'Layanan aplikasi perlu diperiksa.' } }
     if ($createdDb) { try { Remove-OwnedService $DbService (Join-Path $PgBin 'pg_ctl.exe') } catch { Write-Warning 'Layanan database perlu diperiksa.' } }

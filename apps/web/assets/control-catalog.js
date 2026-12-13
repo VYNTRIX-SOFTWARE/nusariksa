@@ -130,7 +130,7 @@ export function createControlCatalogManagement({ api, getPermissions, onAuthFail
     $('catalog-next-version').disabled = state.busy;
     $('catalog-refresh').disabled = state.busy;
     $('catalog-status-hint').textContent = !ready
-      ? 'Pilih katalog dan versi untuk melihat kontrol. Template bawaan tersedia otomatis; katalog lain bisa dibuat manual.'
+      ? 'Pilih katalog dan versi. Gunakan katalog bawaan atau buat katalog baru.'
       : state.version.status === 'published'
         ? 'Versi terbit terkunci. Buat versi Draft berikutnya untuk menambahkan kontrol.'
         : 'Versi Draft: kontrol baru dapat ditambahkan. API belum mendukung mengedit atau menghapus kontrol yang sudah dibuat.';
@@ -238,7 +238,7 @@ export function createControlCatalogManagement({ api, getPermissions, onAuthFail
       await reload(result);
       if (mayRead()) message(success, 'success');
     } catch (error) {
-      handleFailure(error, 'Permintaan tidak dapat disimpan. Coba muat ulang terlebih dahulu.');
+      handleFailure(error, 'Gagal menyimpan. Muat ulang dan coba lagi.');
     } finally {
       state.busy = false;
       render();
@@ -277,7 +277,7 @@ export function createControlCatalogManagement({ api, getPermissions, onAuthFail
         $('catalog-create-form').reset();
         $('catalog-new-panel').dataset.expanded = 'false';
         await loadCatalogs(result?.id, result?.currentVersion?.id);
-      }, 'Katalog berhasil dibuat.');
+      }, 'Katalog telah dibuat.');
   });
   $('catalog-add-form').addEventListener('submit', event => {
     event.preventDefault();
@@ -306,7 +306,7 @@ export function createControlCatalogManagement({ api, getPermissions, onAuthFail
     if (!window.confirm('Terbitkan versi ini? Setelah terbit, semua kontrol pada versi ini tidak dapat diubah.')) return;
     const id = state.versionId, catalogId = state.catalogId;
     void performWrite(() => api('/catalog-versions/' + encodeURIComponent(id) + '/publish',
-      { method:'POST' }), async () => selectCatalog(catalogId, id), 'Versi katalog berhasil diterbitkan.');
+      { method:'POST' }), async () => selectCatalog(catalogId, id), 'Versi katalog telah diterbitkan.');
   });
   $('catalog-next-version').addEventListener('click', () => {
     if (!canCreateNextVersion(getPermissions(), state.versions) || !state.catalogId) return;

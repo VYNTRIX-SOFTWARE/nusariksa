@@ -103,7 +103,7 @@ export function createFindingManagementUI({api,getPermissions,getUserId,onAuthFa
       button.querySelector('strong').textContent=data?String(data[fields[key]]):'—';
     }
     const label={mine:'Tugas perbaikan saya.',review:'Temuan yang dapat saya verifikasi.',
-      overdue:'Temuan melewati tanggal target.',all:'Pilih kelompok untuk memfokuskan daftar.'};
+      overdue:'Temuan melewati tanggal target.',all:'Pilih kelompok temuan.'};
     $('ti-findings-work-status').textContent=data?label[state.workFilter]:'Ringkasan belum tersedia.';
   }
   async function loadWorkQueue(){
@@ -230,7 +230,7 @@ export function createFindingManagementUI({api,getPermissions,getUserId,onAuthFa
     }catch(error){
       if(request!==state.request)return;
       state.items=[];state.more=false;
-      if(!onAuthFailure(error))message('Tidak dapat memuat daftar temuan.','error');
+      if(!onAuthFailure(error))message('Gagal memuat daftar temuan.','error');
     }finally{if(request===state.request){state.loaded=true;renderList();}}
   }
   async function loadSources(){
@@ -347,7 +347,7 @@ export function createFindingManagementUI({api,getPermissions,getUserId,onAuthFa
     $('ti-findings-submission-guide').hidden=!editable;
     $('ti-findings-submit-hint').textContent=checks.every(x=>x.complete)
       ?'Siap diajukan untuk pemeriksaan independen.'
-      :'Lengkapi bagian yang belum tersedia sebelum mengajukan.';
+      :'Lengkapi isian sebelum mengajukan.';
   }
   function renderDetail(record){
     state.selected=record;

@@ -22,24 +22,24 @@
       <div class="brand brand-light"><img class="brand-lockup brand-lockup-dark"
           src="/assets/brand/nusariksa-dark.svg" alt="Nusariksa" width="255" height="57"></div>
       <div class="intro-copy">
-        <p class="eyebrow eyebrow-light">PENGELOLAAN TATA KELOLA TI</p>
-        <h1>Pengendalian yang tertata. Keputusan yang dapat ditelusuri.</h1>
-        <p>Ruang kerja untuk asesmen teknologi informasi, pemeriksaan berjenjang, dan dokumentasi hasil bagi BPR dan BPRS.</p>
+        <p class="eyebrow eyebrow-light">BPR / BPRS</p>
+        <h1>Tata Kelola Teknologi Informasi</h1>
+        <p>Pengelolaan risiko, aset, insiden, vendor, dan penilaian TI untuk BPR dan BPRS.</p>
       </div>
       <div class="intro-footer">
         <span class="footer-line"></span>
         <p>NusaRiksa · Proyek sumber terbuka oleh VYNTRIX</p>
-        <p class="footer-muted">Dalam pengembangan — belum untuk data operasional bank.</p>
+        <p class="footer-muted">Versi evaluasi. Gunakan data pengujian.</p>
       </div>
     </section>
 
     <section class="login-panel">
       <div class="login-box">
-        <div class="login-topline"><img class="small-brand-mark" src="/assets/brand/nusariksa-icon.svg" alt="" width="30" height="30"><span>Akses Nusariksa</span></div>
+        <div class="login-topline"><img class="small-brand-mark" src="/assets/brand/nusariksa-icon.svg" alt="" width="30" height="30"><span>NusaRiksa</span></div>
         <div id="login-welcome">
-          <p class="eyebrow">SELAMAT DATANG</p>
-          <h2>Masuk ke ruang kerja</h2>
-          <p class="supporting-copy">Gunakan akun yang telah diaktifkan oleh administrator lembaga.</p>
+          <p class="eyebrow">AKUN PENGGUNA</p>
+          <h2>Masuk</h2>
+          <p class="supporting-copy">Masukkan email dan kata sandi akun Anda.</p>
         </div>
 
         <form id="login-form" autocomplete="on">
@@ -56,7 +56,7 @@
           <p id="login-error" class="form-error" role="alert" hidden></p>
           <button id="login-submit" class="button button-primary" type="submit">Masuk <span aria-hidden="true">→</span></button>
         </form>
-        <p id="activation-success" class="workspace-message" data-kind="success" role="status" hidden>Akun berhasil diaktifkan. Silakan masuk menggunakan email undangan dan kata sandi baru. Jika menu belum tersedia, minta administrator menetapkan peran Anda.</p>
+        <p id="activation-success" class="workspace-message" data-kind="success" role="status" hidden>Akun telah aktif. Masuk dengan email dan kata sandi baru. Hubungi administrator jika Anda belum memiliki hak akses.</p>
         <form id="mfa-login-form" autocomplete="off" hidden>
           <p class="supporting-copy">Masukkan kode 6 digit dari authenticator atau salah satu recovery code.</p>
           <label for="mfa-login-code">Kode MFA</label>
@@ -69,8 +69,8 @@
         <form id="activation-form" autocomplete="off" hidden>
           <div class="activation-intro">
             <p class="eyebrow">AKTIVASI AKUN</p>
-            <h2>Siapkan akses pertama</h2>
-            <p class="supporting-copy">Dua langkah untuk mulai menggunakan NusaRiksa.</p>
+            <h2>Aktifkan akun</h2>
+            <p class="supporting-copy">Gunakan kode undangan dan buat kata sandi.</p>
             <p id="activation-step-label" class="activation-step-label" aria-live="polite">Langkah 1 dari 2 · Kode undangan</p>
             <div class="activation-step-track" aria-hidden="true"><span id="activation-step-progress"></span></div>
           </div>
@@ -81,10 +81,10 @@
                    aria-describedby="activation-token-hint" placeholder="Tempel kode undangan di sini">
             <p id="activation-token-hint" class="activation-field-hint" aria-live="polite">Tempel kode undangan dari administrator. Panjang kode 43 karakter dan hanya dapat digunakan sekali.</p>
             <p id="activation-token-status" class="activation-field-status" aria-live="polite">Menunggu kode undangan.</p>
-            <button id="activation-next" class="button button-primary" type="button">Lanjut buat kata sandi</button>
+            <button id="activation-next" class="button button-primary" type="button">Lanjut</button>
           </div>
           <div id="activation-password-step" hidden>
-            <p class="activation-field-hint">Format kode sudah sesuai, tetapi keabsahan, masa berlaku, dan status penggunaannya baru diperiksa ketika aktivasi dikirim.</p>
+            <p class="activation-field-hint">Kode akan diperiksa saat akun diaktifkan.</p>
             <label for="activation-password">Buat kata sandi</label>
             <div class="password-visibility-field">
               <input id="activation-password" type="password" minlength="12" maxlength="1024" required autocomplete="new-password"
@@ -109,11 +109,11 @@
           <p id="activation-message" class="workspace-message" role="status" aria-live="polite" hidden></p>
           <button id="activation-cancel" class="button button-link activation-cancel" type="button">Kembali ke halaman login</button>
         </form>
-        <div id="login-help" class="login-help">Belum punya akun? Minta undangan administrator lembaga.
-          <button id="activation-open" type="button" class="button button-link">Sudah punya kode undangan? Aktifkan akun</button>
+        <div id="login-help" class="login-help">Belum memiliki akun? Hubungi administrator. Untuk instalasi baru, buka Penyiapan Awal NusaRiksa dari menu Start pada komputer server.
+          <button id="activation-open" type="button" class="button button-link">Aktifkan akun dengan kode undangan</button>
         </div>
       </div>
-      <p class="login-legal">Akses hanya untuk pengguna yang berwenang. Aktivitas tertentu dicatat dalam riwayat sistem.</p>
+      <p class="login-legal">Khusus pengguna berwenang. Aktivitas tertentu dicatat dalam riwayat sistem.</p>
     </section>
   </main>
 
@@ -149,8 +149,8 @@
         <button type="button" class="nav-link is-active" data-page="overview" aria-current="page" title="Dashboard">
           <svg class="icon nav-icon"><use href="#i-grid"></use></svg><span class="nav-label">Dashboard</span>
         </button>
-        <button type="button" class="nav-link" data-page="ti-work" id="ti-work-menu" title="Pusat Pekerjaan TI" hidden>
-          <svg class="icon nav-icon"><use href="#i-clipboard"></use></svg><span class="nav-label">Pusat Pekerjaan TI</span>
+        <button type="button" class="nav-link" data-page="ti-work" id="ti-work-menu" title="Daftar Pekerjaan TI" hidden>
+          <svg class="icon nav-icon"><use href="#i-clipboard"></use></svg><span class="nav-label">Daftar Pekerjaan TI</span>
         </button>
         <div class="sidebar-section-label sidebar-gap" id="assessment-menu-group" hidden>ASESMEN TI</div>
         <button type="button" class="nav-link" data-page="assessments" id="assessment-menu" title="Daftar asesmen" hidden>
@@ -198,8 +198,8 @@
         <button type="button" class="nav-link" data-page="padk-crosswalk" id="padk-crosswalk-menu" title="Review Pemetaan PADK" hidden>
           <svg class="icon nav-icon"><use href="#i-clipboard"></use></svg><span class="nav-label">QA Pemetaan PADK</span>
         </button>
-        <button type="button" class="nav-link" data-page="reviews" id="review-menu" title="Review & Persetujuan" hidden>
-          <svg class="icon nav-icon"><use href="#i-clipboard"></use></svg><span class="nav-label">Review & Persetujuan</span>
+        <button type="button" class="nav-link" data-page="reviews" id="review-menu" title="Pemeriksaan dan Persetujuan" hidden>
+          <svg class="icon nav-icon"><use href="#i-clipboard"></use></svg><span class="nav-label">Pemeriksaan dan Persetujuan</span>
         </button>
       </nav>
       <div class="sidebar-bottom">
@@ -231,20 +231,20 @@
       <main class="main-area" id="main-content" tabindex="-1">
         <div id="app-notice" class="app-notice" role="alert" hidden></div>
         <nav id="ti-work-return-bar" class="nr-work-return-bar" aria-label="Navigasi pekerjaan TI" hidden>
-          <button type="button" id="ti-work-return" class="button button-outline">Kembali ke Pusat Pekerjaan TI</button>
+          <button type="button" id="ti-work-return" class="button button-outline">Kembali ke Daftar Pekerjaan TI</button>
           <span>Catatan ini dibuka dari daftar pekerjaan.</span>
         </nav>
         <section id="page-overview" class="page" aria-labelledby="overview-title">
           <div class="page-intro">
             <div><p class="eyebrow">RUANG KERJA / ASESMEN TI</p><h1 id="overview-title">Dashboard</h1>
-              <p class="supporting-copy">Tinjau pekerjaan, perkembangan asesmen, dan keputusan yang memerlukan perhatian.</p>
+              <p class="supporting-copy">Ringkasan asesmen dan tindak lanjut.</p>
             </div>
             <button type="button" id="refresh-button" class="button button-outline"><svg class="icon"><use href="#i-refresh"></use></svg> Muat ulang</button>
           </div>
           <section id="first-run-card" class="onboard-hero" aria-labelledby="first-run-title" hidden>
             <div class="onboard-hero-main">
-              <p class="eyebrow" id="first-run-eyebrow">MULAI DI SINI</p>
-              <h2 id="first-run-title">Mulai pekerjaan pertama</h2>
+              <p class="eyebrow" id="first-run-eyebrow">PENYIAPAN</p>
+              <h2 id="first-run-title">Penyiapan awal</h2>
               <p id="first-run-desc">Pilih pekerjaan yang perlu diselesaikan terlebih dahulu.</p>
               <button id="first-run-action" type="button" class="button button-primary workspace-primary">Mulai</button>
             </div>
@@ -275,7 +275,7 @@
               </section>
               <section class="panel-card panel-rail">
                 <p class="eyebrow">KONTEKS</p><h2>Pekerjaan saya</h2>
-                <p class="muted">Asesmen milik akun ini yang masih memerlukan pekerjaan. Antrean reviewer khusus belum tersedia.</p>
+                <p class="muted">Asesmen Anda yang belum selesai. Daftar ini belum mencakup antrean pemeriksa.</p>
                 <div id="my-work-list" class="my-work-list"><p class="empty-note">Memuat pekerjaan…</p></div>
                 <div class="context-footer"><p><strong>Model:</strong> Single-tenant, self-hosted</p><p><strong>Versi kontrol:</strong> Ditampilkan pada detail asesmen</p><p><strong>Akses:</strong> Berdasarkan izin backend</p></div>
               </section>
@@ -286,8 +286,8 @@
         <section id="page-ti-work" class="page" aria-labelledby="ti-work-title" hidden>
           <div class="page-intro">
             <div><p class="eyebrow">OPERASIONAL / LINTAS REGISTER TI</p>
-              <h1 id="ti-work-title">Pusat Pekerjaan TI</h1>
-              <p class="supporting-copy">Lihat catatan yang membutuhkan perhatian dan buka langsung register terkait. Angka dihitung dari data lembaga sesuai hak baca akun.</p>
+              <h1 id="ti-work-title">Daftar Pekerjaan TI</h1>
+              <p class="supporting-copy">Daftar pekerjaan dari register TI sesuai hak akses Anda.</p>
             </div>
             <button type="button" id="ti-work-refresh" class="button button-outline">Muat ulang</button>
           </div>
@@ -301,7 +301,7 @@
           </section>
           <section class="panel-card" aria-labelledby="ti-work-list-title">
             <div class="panel-heading"><div><p class="eyebrow">DAFTAR PRIORITAS</p>
-              <h2 id="ti-work-list-title">Catatan yang bisa dibuka</h2></div>
+              <h2 id="ti-work-list-title">Daftar tindak lanjut</h2></div>
               <label for="ti-work-filter">Modul
                 <select id="ti-work-filter"><option value="all">Semua modul</option></select>
               </label>
@@ -313,9 +313,9 @@
         <section id="page-admin-onboarding" class="page" aria-labelledby="admin-onboard-title" hidden>
           <div class="page-intro">
             <div>
-              <p class="eyebrow">SETUP PERTAMA / ADMINISTRATOR</p>
-              <h1 id="admin-onboard-title">Siapkan akses tim BPR</h1>
-              <p class="supporting-copy">Undang petugas, tunggu aktivasi akunnya, lalu berikan peran sesuai tugas. Tanpa SQL, tanpa perintah API manual.</p>
+              <p class="eyebrow">ADMINISTRASI PENGGUNA</p>
+              <h1 id="admin-onboard-title">Kelola pengguna</h1>
+              <p class="supporting-copy">Buat undangan. Setelah akun aktif, tetapkan peran sesuai tugas pengguna.</p>
             </div>
           </div>
           <div class="onboard-steps" aria-label="Langkah menyiapkan pengguna">
@@ -354,11 +354,11 @@
             <div>
               <p class="eyebrow">TATA KELOLA TI / KELANGSUNGAN LAYANAN</p>
               <h1 id="ti-recovery-title">Rencana Pemulihan TI (BCP/DRP)</h1>
-              <p class="supporting-copy">Susun rencana layanan kritis, tentukan sasaran pemulihan, lalu catat pengujian yang benar-benar telah dilakukan.</p>
+              <p class="supporting-copy">Rencana pemulihan layanan kritis, target pemulihan, dan riwayat pengujian.</p>
             </div>
             <button class="button button-primary workspace-primary" type="button" id="ti-recovery-create" hidden>Tambah rencana</button>
           </div>
-          <p class="workspace-help">Rencana dengan status Dikelola bukan persetujuan Direksi. NusaRiksa tidak memulihkan sistem atau menguji keberhasilan secara otomatis.</p>
+          <p class="workspace-help">Status Dikelola bukan persetujuan Direksi. Pengujian dan pemulihan dilakukan oleh petugas.</p>
           <p id="ti-recovery-message" class="workspace-message" role="status" aria-live="polite" hidden></p>
           <section class="panel-card">
             <div class="recovery-section-intro">
@@ -404,7 +404,7 @@
               <h2>Riwayat pengujian pemulihan</h2>
               <button id="ti-recovery-add-exercise" type="button" class="button button-outline">Catat pengujian</button>
             </div>
-            <p class="workspace-help">Catat hanya pengujian yang sungguh dilakukan. Riwayat permanen; koreksi ditulis sebagai catatan baru, bukan mengubah pengujian terdahulu.</p>
+            <p class="workspace-help">Catat hasil pengujian aktual. Tambahkan catatan baru untuk koreksi; riwayat lama tetap tersimpan.</p>
             <div id="ti-recovery-exercises" class="recovery-exercise-list" aria-live="polite"></div>
             <p id="ti-recovery-exercise-note" class="workspace-help"></p>
             <div class="recovery-history-panel"><h3>Riwayat perubahan rencana</h3><div id="ti-recovery-history" class="ti-assets-list"></div></div>
@@ -505,7 +505,7 @@
 
         <dialog id="ti-recovery-exercise-dialog" class="dialog recovery-dialog" aria-labelledby="ti-recovery-exercise-title">
           <form id="ti-recovery-exercise-form" method="dialog">
-            <h2 id="ti-recovery-exercise-title">Catat pengujian yang telah dilakukan</h2>
+            <h2 id="ti-recovery-exercise-title">Catat hasil pengujian</h2>
             <p class="recovery-form-intro">Catatan pengujian permanen. Jangan mengisi tanggal atau hasil otomatis; pilih berdasarkan kegiatan yang sungguh terjadi.</p>
             <fieldset class="recovery-form-section">
               <legend>1. Kegiatan pengujian</legend>
@@ -680,7 +680,7 @@
           <p id="ti-findings-message" class="workspace-message" role="status" aria-live="polite" hidden></p>
           <section class="nr-work-cockpit" aria-labelledby="ti-findings-work-title">
             <div class="nr-work-heading">
-              <h2 id="ti-findings-work-title">Pusat tindak lanjut</h2>
+              <h2 id="ti-findings-work-title">Daftar tindak lanjut</h2>
               <p>Ringkasan seluruh temuan aktif lembaga, bukan hanya halaman daftar.</p>
             </div>
             <div class="nr-work-metrics" id="ti-findings-work-metrics">
@@ -768,7 +768,7 @@
             <div id="ti-findings-detail-values" class="finding-detail-groups"></div>
             <form id="ti-findings-review-form" class="ti-finding-review-form" hidden>
               <h3>Periksa hasil perbaikan</h3>
-              <p class="workspace-help">Baca rencana, tindakan, serta referensi bukti sebelum memberikan keputusan. Pemeriksa harus berbeda dari pembuat temuan.</p>
+              <p class="workspace-help">Periksa tindakan dan bukti sebelum mengambil keputusan. Pembuat temuan tidak boleh menjadi pemeriksa.</p>
               <label for="ti-findings-review-decision">Keputusan
                 <select id="ti-findings-review-decision" required>
                   <option value="" selected disabled>Pilih hasil pemeriksaan</option>
@@ -876,7 +876,7 @@
                     placeholder="Misalnya: pemeriksaan log layanan dan tindakan isolasi yang dilakukan."></textarea>
                 </label>
                 <button id="ti-incidents-timeline-save" type="submit" class="button button-primary">Catat kronologi</button>
-                <p class="workspace-help">Catatan permanen; koreksi ditambahkan sebagai catatan baru, tidak menghapus histori lama.</p>
+                <p class="workspace-help">Koreksi dicatat sebagai entri baru. Riwayat lama tetap tersimpan.</p>
               </form>
               <ol id="ti-incidents-history" class="ti-incident-history-list"></ol>
             </div>
@@ -886,7 +886,7 @@
         <section id="page-ti-risks" class="page" aria-labelledby="ti-risks-title" hidden>
           <div class="page-intro">
             <div><p class="eyebrow">TATA KELOLA TI / RISIKO</p><h1 id="ti-risks-title">Register Risiko TI</h1>
-              <p class="supporting-copy">Daftar risiko TI, pemilik risiko, tingkat dampak, dan tindak mitigasi.</p>
+              <p class="supporting-copy">Daftar risiko, pemilik, dampak, dan mitigasi.</p>
             </div>
             <button id="ti-risks-create" type="button" class="button button-primary workspace-primary" hidden>Tambah risiko</button>
           </div>
@@ -988,7 +988,7 @@
         <section id="page-ti-assets" class="page" aria-labelledby="ti-assets-title" hidden>
           <div class="page-intro">
             <div><p class="eyebrow">TATA KELOLA TI / ASET</p><h1 id="ti-assets-title">Inventaris Aset TI</h1>
-              <p class="supporting-copy">Pusat inventaris aset, penanggung jawab, dan riwayat perubahan.</p>
+              <p class="supporting-copy">Daftar aset, penanggung jawab, dan riwayat perubahan.</p>
             </div>
             <button id="ti-assets-create" type="button" class="button button-primary workspace-primary" hidden>Tambah aset</button>
           </div>
@@ -1046,12 +1046,12 @@
         <section id="page-assessments" class="page" aria-labelledby="assessments-title" hidden>
           <div class="page-intro">
             <div><p class="eyebrow">ASESMEN TI / DAFTAR</p><h1 id="assessments-title">Daftar asesmen</h1>
-              <p class="supporting-copy">Kelola asesmen dan isi penilaian melalui ruang kerja sesuai izin akun.</p>
+              <p class="supporting-copy">Daftar asesmen sesuai hak akses Anda.</p>
             </div>
             <button id="assessment-create" type="button" class="button button-primary workspace-primary" hidden>Buat asesmen</button>
           </div>
           <section class="panel-card table-panel">
-            <div class="panel-heading"><div><h2>Asesmen lembaga</h2><p class="panel-caption">Pencarian hanya pada maksimal 50 data terbaru yang dimuat dari API.</p></div>
+            <div class="panel-heading"><div><h2>Asesmen lembaga</h2><p class="panel-caption">Pencarian mencakup maksimal 50 asesmen terbaru.</p></div>
               <span id="filtered-count" class="small-caption">—</span>
             </div>
             <div class="table-toolbar">
@@ -1076,7 +1076,7 @@
         <section id="page-reviews" class="page" aria-labelledby="reviews-title" hidden>
           <div class="page-intro"><div>
             <p class="eyebrow">PEMERIKSAAN / ANTREAN</p>
-            <h1 id="reviews-title">Review & Persetujuan</h1>
+            <h1 id="reviews-title">Pemeriksaan dan Persetujuan</h1>
             <p class="supporting-copy">Asesmen yang menunggu pemeriksaan oleh pengguna selain pemilik.</p>
           </div>
           <button id="review-queue-reload" type="button" class="button button-outline">Muat ulang</button></div>
@@ -1099,7 +1099,7 @@
           <div class="page-intro">
             <div><p class="eyebrow">ASESMEN TI / KATALOG</p>
               <h1 id="catalog-page-title">Katalog Kontrol</h1>
-              <p class="supporting-copy">Susun kontrol pada versi Draft dan terbitkan versi agar dapat digunakan pada asesmen.</p>
+              <p class="supporting-copy">Susun kontrol dalam draf katalog, lalu terbitkan untuk digunakan dalam asesmen.</p>
             </div>
             <button type="button" id="catalog-refresh" class="button button-outline">Muat ulang</button>
           </div>
@@ -1177,7 +1177,7 @@
             <div>
               <p class="eyebrow">PADK 43/2025 · LAMPIRAN IV</p>
               <h1 id="pdk-heading">Penilaian Keamanan Siber</h1>
-              <p class="supporting-copy">Kelola kertas kerja penilaian dan pemeriksaan internal lembaga.</p>
+              <p class="supporting-copy">Kertas kerja penilaian dan pemeriksaan internal.</p>
             </div>
             <div class="pdk-page-actions">
               <button id="pdk-refresh" type="button" class="button button-outline">Muat ulang</button>
@@ -1363,7 +1363,7 @@
                 <div class="pdk-answer-layout">
                 <div class="pdk-reference-column">
                 <p class="pdk-section-step">01 / PERIKSA KRITERIA</p>
-                <p class="workspace-help">Bandingkan kelima tingkat. Buka salah satu untuk membaca uraian kriteria lengkap sebelum memilih peringkat sementara.</p>
+                <p class="workspace-help">Baca kriteria tiap tingkat sebelum memilih peringkat sementara.</p>
                 <section id="pdk-criteria-panel" aria-label="Kriteria peringkat hasil ekstraksi PADK" hidden>
                   <div class="maturity-rubric-heading"><h3>Bandingkan 5 kriteria</h3></div>
                   <p id="pdk-criteria-status" role="status" aria-live="polite"></p>
@@ -1401,7 +1401,7 @@
                   placeholder="Dasar pemeriksaan terhadap kriteria dan kondisi BPR; minimal 20 karakter."></textarea>
                 <p id="pdk-indicator-reason-counter" class="workspace-help">Minimal 20 karakter. Hanya untuk draft internal.</p>
                 <p id="pdk-indicator-inline-error" class="workspace-message" role="alert" hidden></p>
-                <p class="workspace-help">Saat peringkat dipilih, aplikasi menyiapkan draf kalimat. Ganti bagian dalam tanda [ ] dengan kondisi dan bukti faktual; tidak akan disimpan otomatis.</p>
+                <p class="workspace-help">Sesuaikan contoh kalimat dengan kondisi dan bukti aktual, lalu simpan.</p>
                 <details id="pdk-indicator-optional" class="pdk-optional-notes">
                   <summary>Catatan kerja dan rencana bukti (opsional)</summary>
                   <div class="pdk-optional-notes-fields">
@@ -1464,7 +1464,7 @@
             </section>
             <details id="pdk-review-disclosure" class="pdk-secondary-disclosure">
               <summary>Langkah berikutnya: pemeriksaan kelengkapan draft</summary>
-              <p class="workspace-help">Sesudah semua indikator lengkap, ajukan draft kepada pemeriksa internal. Bukan persetujuan OJK.</p>
+              <p class="workspace-help">Ajukan draf lengkap kepada pemeriksa internal. Hasil pemeriksaan bukan persetujuan OJK.</p>
               <button type="button" id="pdk-jump-review" class="button button-outline">Buka pemeriksaan draft</button>
             <section id="pdk-draft-review-panel" aria-label="Pemeriksaan draft penilaian PADK" hidden>
               <div class="maturity-rubric-heading">
@@ -1476,13 +1476,13 @@
                 Semua indikator kategori yang dipilih harus punya peringkat sementara dan justifikasi
                 sebelum draft dapat diajukan.
               </p>
-              <p class="workspace-help">Status kelengkapan mengikuti jawaban yang sudah disimpan ke server. Draft yang belum lengkap tidak dapat diajukan.</p>
+              <p class="workspace-help">Lengkapi dan simpan seluruh jawaban sebelum mengajukan draf.</p>
               <p id="pdk-review-state" role="status" aria-live="polite"></p>
               <p id="pdk-review-readiness" class="workspace-help" role="status" aria-live="polite"></p>
               <p id="pdk-review-message" class="workspace-message" role="status" hidden></p>
               <details id="pdk-evidence-coverage-disclosure" class="pdk-secondary-disclosure" hidden>
                 <summary>Ringkasan dokumen bukti pendukung</summary>
-                <p class="workspace-help">Lihat jumlah lampiran yang tercatat untuk setiap indikator. Lampiran tidak diwajibkan untuk mengajukan draft, dan keberadaannya bukan persetujuan hasil penilaian.</p>
+                <p class="workspace-help">Jumlah lampiran per indikator. Lampiran tidak wajib saat pengajuan draf dan bukan bukti persetujuan hasil.</p>
                 <p id="pdk-evidence-coverage-count" class="workspace-help" aria-live="polite"></p>
                 <p id="pdk-evidence-coverage-status" class="workspace-help" role="status" aria-live="polite"></p>
                 <div class="pdk-coverage-actions">
@@ -1609,7 +1609,7 @@
           <div class="page-intro">
             <div><p class="eyebrow">ASESMEN TI / PENILAIAN MATURITAS</p>
               <h1 id="ma-heading">Penilaian Maturitas</h1>
-              <p class="supporting-copy">Penilaian internal per domain menggunakan rubrik terbit yang memiliki metode agregasi tersimpan. Bukan skor atau sertifikasi OJK.</p></div>
+              <p class="supporting-copy">Penilaian internal per domain berdasarkan metodologi yang diterbitkan. Bukan skor atau sertifikasi OJK.</p></div>
             <button type="button" class="button button-outline" id="ma-refresh">Muat ulang</button>
           </div>
           <p id="ma-message" class="workspace-message" role="alert" hidden></p>
@@ -1626,7 +1626,7 @@
                 <tbody id="ma-review-queue"><tr><td colspan="4" class="table-empty">Antrean belum dimuat.</td></tr></tbody>
               </table>
             </div>
-            <p class="workspace-help">Maksimal 50 pengajuan terbaru; hanya asesmen berstatus submitted. Pemeriksa tidak dapat menyetujui penilaiannya sendiri.</p>
+            <p class="workspace-help">Maksimal 50 pengajuan terbaru. Pemeriksa tidak boleh menyetujui penilaiannya sendiri.</p>
           </section>
           <section class="panel-card">
             <div class="panel-heading">
@@ -1643,7 +1643,7 @@
             </div>
             <form id="ma-create-form" class="maturity-edit-form" hidden>
               <h3>Mulai penilaian maturitas internal</h3>
-              <p class="workspace-help">Metodologi internal NusaRiksa siap pakai dan akan dipilih otomatis. Jika lembaga menggunakan metodologi lain, pilihan berikut dapat diubah. Ini bukan penilaian resmi PADK/OJK.</p>
+              <p class="workspace-help">Metodologi internal NusaRiksa dipilih secara bawaan dan dapat diganti. Hasil bukan penilaian resmi PADK/OJK.</p>
               <label for="ma-create-model">Model metodologi</label>
               <select id="ma-create-model" required><option value="">Pilih model</option></select>
               <label for="ma-create-version">Versi yang telah diterbitkan</label>
@@ -1654,7 +1654,7 @@
                 <div><label for="ma-create-start">Awal periode</label><input id="ma-create-start" type="date" required></div>
                 <div><label for="ma-create-end">Akhir periode</label><input id="ma-create-end" type="date" required></div>
               </div>
-              <p class="workspace-help">Asesmen akan menggunakan versi metodologi terbit yang tidak dapat diubah. Kriteria wajib lengkap dan metode agregasi sudah dikonfigurasi.</p>
+              <p class="workspace-help">Asesmen memakai versi metodologi yang telah diterbitkan. Kriteria dan metode agregasi harus lengkap.</p>
               <button class="button button-primary" type="submit" id="ma-create-submit">Simpan asesmen</button>
             </form>
           </section>
@@ -1725,7 +1725,7 @@
                   <textarea id="ma-rating-justification" rows="4" maxlength="2000" minlength="10" required placeholder="Jelaskan kondisi, kriteria yang terpenuhi, dan dasar penilaiannya."></textarea>
                   <label for="ma-rating-evidence">ID bukti pendukung (opsional)</label>
                   <input id="ma-rating-evidence" maxlength="36" placeholder="UUID lampiran dari Assessment Workspace">
-                  <p class="workspace-help">ID bukti harus berasal dari lampiran yang tersimpan pada institusi yang sama. Sistem memeriksa keberadaan file, tetapi belum menilai kecukupan atau keaslian bukti.</p>
+                  <p class="workspace-help">Pilih bukti dari lembaga yang sama. Sistem memeriksa keberadaan file, bukan kecukupan atau keasliannya.</p>
                   <button id="ma-rating-save" type="submit" class="button button-primary">Simpan penilaian domain</button>
                 </form>
                 <p id="ma-evidence-link" class="workspace-help">Belum ada bukti pendukung.</p>
@@ -1744,7 +1744,7 @@
             <div>
               <p class="eyebrow">ASESMEN TI / MATURITAS</p>
               <h1 id="maturity-heading">Metodologi Maturitas</h1>
-              <p class="supporting-copy">Definisikan domain dan kriteria Level 0–5 pada model internal berversi. Belum menghitung skor atau menilai maturitas bank.</p>
+              <p class="supporting-copy">Kelola domain dan kriteria Level 0–5 pada metodologi internal. Menu ini tidak menghitung skor bank.</p>
             </div>
             <button type="button" class="button button-outline" id="maturity-refresh">Muat ulang</button>
           </div>
@@ -1795,7 +1795,7 @@
               </form>
               <p id="maturity-policy-description" class="workspace-help">Belum ada metode agregasi tersimpan.</p>
               <p id="maturity-completeness" class="workspace-help">Kriteria belum lengkap.</p>
-              <p class="workspace-help">Untuk dapat diterbitkan, setiap domain wajib memiliki enam kriteria eksplisit Level 0 sampai Level 5. Level ini tidak otomatis mengukur kepatuhan atau maturitas bank.</p>
+              <p class="workspace-help">Lengkapi kriteria Level 0–5 pada setiap domain sebelum menerbitkan metodologi. Kriteria ini bukan penilaian otomatis kepatuhan atau maturitas bank.</p>
             </section>
             <div class="maturity-layout">
               <section class="panel-card" aria-labelledby="maturity-domains-title">

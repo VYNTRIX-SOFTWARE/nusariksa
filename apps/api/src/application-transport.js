@@ -4,8 +4,8 @@ import {validateGatewayConfig} from './gateway-config.js';
 
 // Select exactly one business listener. The Windows provisioner must supply
 // validated, protected configuration and TLS identity for LAN mode.
-export function createApplicationTransport({config={mode:'local'},identity,applicationOptions={}}={}){
-  const checked=validateGatewayConfig(config);
+export function createApplicationTransport({config={mode:'local'},identity,applicationOptions={},localPort=3000}={}){
+  const checked=validateGatewayConfig(config,localPort);
   if(checked.mode==='lan'){
     return createLanGateway({config,identity,applicationOptions});
   }

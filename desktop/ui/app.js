@@ -5,8 +5,9 @@ const connect = document.getElementById('connect');
 const local = document.getElementById('local');
 const status = document.getElementById('status');
 let clientOnly = false;
+let localOrigin = '';
 const invoke = (command, args) => window.__TAURI__.core.invoke(command, args);
-local.addEventListener('click', () => { address.value = 'http://localhost:3000'; address.focus(); });
+local.addEventListener('click', () => { address.value = localOrigin; address.focus(); });
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (connect.disabled) return;
@@ -39,8 +40,9 @@ async function initialize() {
     document.getElementById('connection-hint').textContent = 'Masukkan alamat HTTPS server NusaRiksa yang diberikan administrator TI.';
   }
   try {
+    if (!clientOnly) localOrigin = await invoke('saved_origin', {localOnly: true});
     const value = await invoke('saved_origin');
-    if ((address.value === '' || address.value === 'http://localhost:3000') && !address.disabled) address.value = value;
+    if (address.value === '' && !address.disabled) address.value = value;
   } catch {
     status.textContent = 'Konfigurasi lama tidak tersedia. Masukkan alamat server kembali.';
   }

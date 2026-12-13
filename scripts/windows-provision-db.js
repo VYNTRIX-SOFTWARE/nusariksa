@@ -1,3 +1,4 @@
+import {validDbPort} from '../apps/api/src/windows-ports.js';
 import pg from 'pg';
 import {runMigrations} from '../apps/api/src/migrations.js';
 import {inspectReleaseDatabase} from '../apps/api/src/runtime-readiness.js';
@@ -5,7 +6,7 @@ import {inspectReleaseDatabase} from '../apps/api/src/runtime-readiness.js';
 // Only a newly initialized, dedicated loopback cluster is accepted.
 function connection(value,user,db){
   const u=new URL(value);
-  if(u.protocol!=='postgresql:'||u.hostname!=='127.0.0.1'||u.port!=='55432'
+  if(u.protocol!=='postgresql:'||u.hostname!=='127.0.0.1'||!validDbPort(u.port)
     ||u.username!==user||u.pathname!=='/'+db||u.search||u.hash
     ||!/^[0-9a-f]{64}$/.test(u.password))throw new Error('Invalid provisioning connection');
   return u;
@@ -16,6 +17,7 @@ try{
   const superUrl=connection(process.env.NR_SUPER_URL,'postgres','postgres');
   const ownerUrl=connection(process.env.NR_OWNER_URL,'nusariksa_owner','nusariksa');
   const appUrl=connection(process.env.NR_RUNTIME_URL,'nusariksa_app','nusariksa');
+  if(new Set([superUrl.port,ownerUrl.port,appUrl.port]).size!==1)throw new Error('Dedicated cluster ports differ');
   if(new Set([superUrl.password,ownerUrl.password,appUrl.password]).size!==3)throw new Error('Credentials must differ');
   stage='connect-cluster';
   admin=new pg.Pool({connectionString:superUrl.href});

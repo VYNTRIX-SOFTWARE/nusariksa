@@ -85,7 +85,7 @@ export function createMaturityManagement({api,getPermissions,onAuthFailure}){
       ?'Agregasi: level domain terendah. Tidak ada bobot atau rata-rata.'
       :method==='mean_floor'
         ?'Agregasi: jumlah level dibagi jumlah domain, lalu dibulatkan ke bawah. Semua domain berbobot sama.'
-        :'Belum ada metode agregasi. Metodologi yang telah terbit tanpa metode tidak dapat digunakan untuk penilaian agregat; buat Draft baru untuk menetapkannya.';
+        :'Metode agregasi belum tersedia. Buat draf baru untuk menetapkan metode sebelum penilaian.';
     const complete=domains.filter(d=>d.levels.length===6
       &&new Set(d.levels.map(x=>x.level)).size===6).length;
     $('maturity-completeness').textContent=complete+' dari '+domains.length+

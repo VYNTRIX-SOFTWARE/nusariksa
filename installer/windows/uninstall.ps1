@@ -49,6 +49,12 @@ try {
         Remove-Item -LiteralPath $wrapperConfig -Force
         if (Test-Path -LiteralPath $wrapperConfig) { throw 'Generated service configuration remains.' }
     }
+    $portMarker = Join-Path $AppRoot 'local-port.txt'
+    if (Test-Path -LiteralPath $portMarker) {
+        Assert-NotLink $portMarker
+        if (-not (Test-Path -LiteralPath $portMarker -PathType Leaf)) { throw 'Unexpected desktop port marker.' }
+        Remove-Item -LiteralPath $portMarker -Force
+    }
 } finally {
     if ($lock) { $lock.Dispose() }
 }

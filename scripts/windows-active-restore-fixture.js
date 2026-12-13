@@ -1,3 +1,4 @@
+import {validDbPort} from '../apps/api/src/windows-ports.js';
 // Hosted Windows acceptance fixture only. Simulates durable interrupted states
 // using the real installed service and database; not a power-loss test.
 import {readFile} from 'node:fs/promises';
@@ -14,7 +15,7 @@ if(!/^[0-9]+$/.test(j.oldOid)||!/^[0-9]+$/.test(j.candidateOid)||j.oldOid===j.ca
 const env=parseEnv(await readFile(provision,'utf8'));
 function checked(value,actor,database){
   const u=new URL(value);
-  if(u.protocol!=='postgresql:'||u.hostname!=='127.0.0.1'||u.port!=='55432'||u.username!==actor||u.pathname!=='/'+database||u.search||u.hash||!/^[0-9a-f]{64}$/.test(u.password))throw Error('Invalid fixture connection');
+  if(u.protocol!=='postgresql:'||u.hostname!=='127.0.0.1'||!validDbPort(u.port)||u.username!==actor||u.pathname!=='/'+database||u.search||u.hash||!/^[0-9a-f]{64}$/.test(u.password))throw Error('Invalid fixture connection');
   return u.href;
 }
 const admin=new pg.Pool({connectionString:checked(env.NR_SUPER_URL,'postgres','postgres'),connectionTimeoutMillis:10000});

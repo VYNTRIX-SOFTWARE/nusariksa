@@ -193,7 +193,7 @@ export function createMaturityAssessmentUI({
     $('ma-review-state').textContent='Status: '+(labels[status]??status)+
       ' · Siklus pengajuan: '+(data.review?.submissionCycle??0);
     $('ma-method').textContent=summary.methodLabel+' · '+
-      (summary.complete?'Semua domain telah dinilai.':'Agregat belum tersedia sebelum semua domain dinilai.');
+      (summary.complete?'Semua domain telah dinilai.':'Skor agregat tersedia setelah semua domain dinilai.');
     $('ma-domains-count').textContent=data.domains.length+' domain';
     const nextDomain=data.domains.find(domain=>domain.level===null);
     $('ma-next-unassessed').disabled=state.busy||!nextDomain;
@@ -410,7 +410,7 @@ export function createMaturityAssessmentUI({
       {method:'POST'}),async()=>{
       await open(id);
       if(queueAllowed())await loadQueue();
-    },'Penilaian berhasil diajukan ke pemeriksa.');
+    },'Penilaian telah diajukan.');
   });
   $('ma-review-form').addEventListener('submit',async event=>{
     event.preventDefault();
@@ -436,7 +436,7 @@ export function createMaturityAssessmentUI({
         state.busy=false;$('ma-review-form').reset();
         await open(id);
         if(queueAllowed())await loadQueue();
-        message('Keputusan pemeriksaan berhasil dicatat.','success');
+        message('Keputusan pemeriksaan telah dicatat.','success');
       }catch(error){
         if(gen===state.generation)failure(error,'Gagal menyimpan keputusan pemeriksaan.');
       }finally{state.busy=false;renderActions();}

@@ -2,7 +2,7 @@ import {isIP} from 'node:net';
 import {X509Certificate,createPrivateKey} from 'node:crypto';
 import {createSecureContext} from 'node:tls';
 
-const localOrigin='http://localhost:3000';
+import {validAppPort} from './windows-ports.js';
 const privateRanges=[[167772160,184549375],[2886729728,2887778303],[3232235520,3232301055]];
 const fail=()=>{throw new Error('Invalid gateway configuration');};
 function ipv4(value){
@@ -39,10 +39,11 @@ function canonicalHttps(raw){
 
 // Pure validation only. No listener, firewall, file or trust-store changes.
 // Local mode is the existing standalone application; LAN mode is opt-in.
-export function validateGatewayConfig(config){
+export function validateGatewayConfig(config,localPort=3000){
+  if(!Number.isInteger(localPort)||!validAppPort(String(localPort)))fail();
   if(config?.mode==='local'){
     exactFields(config,['mode']);
-    return {mode:'local',origin:localOrigin,bindAddress:'127.0.0.1',port:3000,clientNetworks:[]};
+    return {mode:'local',origin:'http://localhost:'+localPort,bindAddress:'127.0.0.1',port:localPort,clientNetworks:[]};
   }
   exactFields(config,['mode','origin','bindAddress','clientNetworks']);
   if(config.mode!=='lan')fail();

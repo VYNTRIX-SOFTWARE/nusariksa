@@ -30,7 +30,7 @@ function showMessage(text,kind='info'){
 }
 function responseMessage(error){
   if(error instanceof ApiError){
-    if(error.status===403)return 'Anda tidak memiliki izin untuk tindakan ini.';
+    if(error.status===403)return 'Anda tidak memiliki hak akses.';
     if(error.status===404)return 'Data tidak ditemukan. Muat ulang dan periksa kembali.';
     if(error.status===409)return 'Data berubah atau status tidak mengizinkan tindakan ini. Muat ulang.';
     if(error.status===400)return 'Data tidak valid. Periksa isian dan coba lagi.';
@@ -134,7 +134,7 @@ export function createWorkspace({
         ?'Semua kontrol telah dinilai. Periksa kembali hasil dan catatan sebelum mengajukan.'
         :remaining+' kontrol belum dinilai. Lengkapi semuanya sebelum mengajukan.');
     }else if(reviewer){
-      message('workspace-review-description','Periksa hasil seluruh kontrol. Anda bukan pemilik asesmen dan memiliki izin memutuskan review.');
+      message('workspace-review-description','Periksa seluruh hasil kontrol sebelum mengambil keputusan.');
     }else if(a.status==='submitted'){
       message('workspace-review-description','Asesmen menunggu keputusan pemeriksa. Hasil penilaian saat ini terkunci.');
     }else if(a.status==='approved'){
@@ -226,7 +226,7 @@ export function createWorkspace({
     feedback.textContent=!editable()?'Catatan ditampilkan dalam mode baca saja.'
       :invalid?issue
       :rating==='compliant'?'Catatan opsional untuk hasil Memenuhi.'
-      :rating?'Catatan sudah memenuhi ketentuan pengisian.':'Pilih hasil penilaian dahulu. Catatan wajib untuk hasil selain Memenuhi.';
+      :rating?'Catatan lengkap.':'Pilih hasil penilaian. Catatan wajib untuk hasil selain Memenuhi.';
   }
   function draftState(){
     const control=selected();
@@ -364,8 +364,8 @@ export function createWorkspace({
     if(a.status==='draft'){
       message('workspace-setup-note',!allowed()
         ?'Hanya pemilik asesmen yang memiliki izin tulis yang dapat menyiapkan asesmen.'
-        :state.catalog?'Katalog terpasang dan terkunci. Anda dapat memulai asesmen.':
-        'Katalog bawaan tersedia tanpa input kontrol manual. Pasang versi yang dipilih sebelum memulai; pilihan akan terkunci.');
+        :state.catalog?'Katalog telah terpasang. Asesmen dapat dimulai.':
+        'Pasang versi katalog sebelum memulai. Pilihan tidak dapat diubah.');
       if(attach)void catalogChoices(gen);
     }
   }
@@ -403,7 +403,7 @@ export function createWorkspace({
       if(gen!==state.generation)return;
       if(onAuthFailure(error))return;
       showMessage(responseMessage(error),'error');
-      $('workspace-loading').textContent='Data asesmen tidak dapat dimuat. Gunakan Muat ulang.';
+      $('workspace-loading').textContent='Gagal memuat asesmen. Klik Muat ulang.';
     }
   }
   async function open(id){
@@ -477,7 +477,7 @@ export function createWorkspace({
       if(onAuthFailure(error))return;
       if(error instanceof ApiError&&error.status===409){
         state.conflict=true;draftState();
-        showMessage('Konflik: hasil berubah atau asesmen sudah berganti status. Isian lokal tetap ada. Salin catatan jika diperlukan, lalu pilih Muat ulang untuk membandingkan versi server.','warning');
+        showMessage('Data atau status asesmen telah berubah. Salin isian jika perlu, lalu muat ulang untuk melihat data terbaru.','warning');
       }else showMessage(responseMessage(error),'error');
     }finally{renderBusy(false);}
   }

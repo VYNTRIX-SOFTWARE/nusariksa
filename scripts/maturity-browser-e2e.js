@@ -1501,7 +1501,7 @@ async function runBrowser(base,db,fixture,desktopOptions){
       "document.getElementById('new-password').value='UpdatedViewerPass_2026';"+
       "document.getElementById('confirm-password').value='UpdatedViewerPass_2026';"+
       "document.getElementById('change-password-form').requestSubmit()");
-    await until("document.getElementById('app-notice').textContent.includes('Password berhasil diganti')",'password changed in browser');
+    await until("document.getElementById('app-notice').textContent.includes('Kata sandi telah diganti')",'password changed in browser');
     assert.equal(await evalJs("document.getElementById('change-password-dialog').open"),false);
     const changedAccount=await db.query(
       "SELECT count(*)::int AS count FROM user_account_events WHERE action='PASSWORD_CHANGE'",

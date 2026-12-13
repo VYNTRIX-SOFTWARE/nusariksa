@@ -1,3 +1,4 @@
+import {validDbPort} from '../apps/api/src/windows-ports.js';
 import {spawn} from 'node:child_process';
 import {join} from 'node:path';
 import {randomBytes} from 'node:crypto';
@@ -14,14 +15,14 @@ import {recoveryNames,recoveryLayout,assertRecoveryLayout,swapRecoverySlots} fro
 const [operation,directory,pgBin,provisionFile]=process.argv.slice(2);
 function connection(raw,user,database){
   const u=new URL(raw);
-  if(u.protocol!=='postgresql:'||u.hostname!=='127.0.0.1'||u.port!=='55432'||u.username!==user||
+  if(u.protocol!=='postgresql:'||u.hostname!=='127.0.0.1'||!validDbPort(u.port)||u.username!==user||
     u.pathname!=='/'+database||u.search||u.hash||!/^[0-9a-f]{64}$/.test(u.password))throw Error('Invalid connection');
   return u;
 }
 function run(tool,args,u,database){
   return new Promise((resolve,reject)=>{
     const child=spawn(join(pgBin,tool+'.exe'),args,{windowsHide:true,stdio:'ignore',
-      env:{SystemRoot:process.env.SystemRoot,PATH:pgBin,PGHOST:'127.0.0.1',PGPORT:'55432',
+      env:{SystemRoot:process.env.SystemRoot,PATH:pgBin,PGHOST:'127.0.0.1',PGPORT:u.port,
         PGUSER:u.username,PGPASSWORD:u.password,PGDATABASE:database,PGCONNECT_TIMEOUT:'10',PGSSLMODE:'disable'}});
     child.once('error',reject);child.once('close',code=>code===0?resolve():reject(Error('PostgreSQL command failed')));
   });
@@ -67,11 +68,13 @@ try{
   const current=parseEnv(await readFile(provisionFile,'utf8'));
   const owner=connection(current.NR_OWNER_URL,'nusariksa_owner','nusariksa');
   const superUrl=connection(current.NR_SUPER_URL,'postgres','postgres');
+  if(owner.port!==superUrl.port)throw Error('Dedicated cluster ports differ');
   admin=new pg.Pool({connectionString:superUrl.href,connectionTimeoutMillis:10000});
   const identity=(await admin.query("SELECT current_database() AS db, inet_server_addr()::text AS host, inet_server_port() AS port, current_setting('server_version_num')::int AS version")).rows[0];
-  if(identity.db!=='postgres'||identity.host!=='127.0.0.1/32'&&identity.host!=='127.0.0.1'||identity.port!==55432||identity.version<170000||identity.version>=180000)throw Error('Invalid cluster');
+  if(identity.db!=='postgres'||identity.host!=='127.0.0.1/32'&&identity.host!=='127.0.0.1'||identity.port!==Number(superUrl.port)||identity.version<170000||identity.version>=180000)throw Error('Invalid cluster');
   if(['restore','restore-recover','restore-portable'].includes(operation)){
     const runtime=connection(current.NR_RUNTIME_URL,'nusariksa_app','nusariksa');
+    if(runtime.port!==superUrl.port)throw Error('Dedicated cluster ports differ');
     const params={admin,superUrl,owner,runtime,directory,provisionFile,run,verifyRuntime,databaseUrl,assertRecoveryIsolation,portable:operation==='restore-portable'};
     if(operation!=='restore-recover')await activeRestore(params);
     else await recoverActiveRestore(params);

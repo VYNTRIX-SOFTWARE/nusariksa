@@ -290,7 +290,7 @@ export function createVendorManagementUI({api,getPermissions,onAuthFailure}){
   function renderContracts(){
     const root=$('ti-vendors-contracts');root.replaceChildren();
     if(!state.contracts.length)root.append(el('p',
-      'Belum ada kontrak layanan. Pilih Tambah kontrak jika penyedia sudah memiliki perjanjian.','workspace-help'));
+      'Belum ada kontrak. Klik Tambah kontrak untuk mencatat perjanjian.','workspace-help'));
     for(const c of state.contracts){
       const item=el('div','','ti-vendor-row');
       const btn=el('button',c.contract_code+' · '+c.service_name,'ti-vendor-contract-open');
@@ -483,7 +483,7 @@ export function createVendorManagementUI({api,getPermissions,onAuthFailure}){
     try{
       await api('/vendors/'+v.id+'/contracts/'+c.id+'/reviews',{method:'POST',body});
       $('ti-vendors-review-dialog').close();
-      message('Evaluasi layanan disimpan sebagai catatan tetap dan tidak dapat diubah.','success');
+      message('Evaluasi telah disimpan dan tidak dapat diubah.','success');
       await detail(v.id);await contractDetail(c.id);
       void loadAttention();
     }catch(error){

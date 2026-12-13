@@ -21,6 +21,39 @@ function Assert-Admin {
 function Assert-NotLink([string]$Path) {
     if ((Get-Item -LiteralPath $Path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Reparse point tidak diizinkan.' }
 }
+function Read-InstalledPorts {
+    $config = Join-Path $DataRoot 'config'
+    $path = Join-Path $config 'application.env'
+    foreach ($item in @($DataRoot,$config,$path)) { Assert-NotLink $item }
+    $info = Get-Item -LiteralPath $path
+    if ($info.PSIsContainer -or $info.Length -gt 32768) { throw 'Invalid protected application environment.' }
+    $lines = @(Get-Content -LiteralPath $path)
+    $app = @($lines | Where-Object { $_ -cmatch '^PORT=' })
+    $origin = @($lines | Where-Object { $_ -cmatch '^APP_ORIGIN=' })
+    $db = @($lines | Where-Object { $_ -cmatch '^DATABASE_URL=' })
+    if ($app.Count -ne 1 -or $origin.Count -ne 1 -or $db.Count -ne 1 -or
+        $app[0] -cnotmatch '^PORT=(30[0-9]{2})$') { throw 'Invalid protected application port.' }
+    $appValue = [int]$Matches[1]
+    if ($origin[0] -cne ('APP_ORIGIN=http://localhost:' + $appValue) -or
+        $db[0] -cnotmatch '^DATABASE_URL=postgresql://nusariksa_app:[a-f0-9]{64}@127\.0\.0\.1:([0-9]{5})/nusariksa$') { throw 'Invalid protected connection.' }
+    $dbValue = [int]$Matches[1]
+    if ($dbValue -lt 55432 -or $dbValue -gt 55531) { throw 'Invalid protected database port.' }
+    $script:AppPort = $appValue
+    $script:DbPort = $dbValue
+}
+function Test-LocalPortAvailable([int]$Port) {
+    if (@(Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue).Count) { return $false }
+    $listener = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback,$Port)
+    try { $listener.ExclusiveAddressUse = $true; $listener.Start(); return $true }
+    catch { return $false }
+    finally { $listener.Stop() }
+}
+function Find-LocalPort([int]$First,[int]$Last) {
+    for ($candidate=$First; $candidate -le $Last; $candidate++) {
+        if (Test-LocalPortAvailable $candidate) { return $candidate }
+    }
+    throw 'Tidak ada port lokal yang tersedia dalam rentang instalasi.'
+}
 function Write-PrivateText([string]$Path,[string]$Value) {
     [IO.File]::WriteAllText($Path,$Value,(New-Object Text.UTF8Encoding($false)))
 }
@@ -115,7 +148,7 @@ function Get-ConfigurationFileAccessPolicy([string]$Path) {
 
 # Retained data identity for explicit local reinstall. Not a signature;
 # administrators and the protected volume remain trusted.
-function Get-RetainedDataIdentity([string]$Mode) {
+function Get-RetainedDataIdentity([string]$Mode,[switch]$AllowIncomplete) {
     if ($Mode -cnotin @('server','standalone')) { throw 'Invalid retained mode.' }
     Assert-NotLink $DataRoot
     $admin = Join-Path $DataRoot 'admin'
@@ -129,7 +162,19 @@ function Get-RetainedDataIdentity([string]$Mode) {
     }
     $status = Join-Path $DataRoot 'installation-status.txt'
     Assert-NotLink $status
-    if (-not (@(Get-Content -LiteralPath $status) -ccontains 'complete')) { throw 'Original installation incomplete.' }
+    $history = @(Get-Content -LiteralPath $status)
+    if (-not ($history -ccontains 'complete')) {
+        if (-not $AllowIncomplete) { throw 'Original installation incomplete.' }
+        # Only the fully provisioned, detached startup-failure path is
+        # eligible. An early or ambiguous failure needs manual recovery.
+        $expected = @('acl-secured','initdb','configure-database','register-database-service','start-database-service','provision-database')
+        if ($history.Count -lt 12 -or ($history[0..5] -join '|') -cne ($expected -join '|') -or
+            $history[6] -cnotmatch '^\{"status":"PASS","postgresMajor":17,"migrations":[1-9][0-9]*\}$' -or
+            ($history[7..10] -join '|') -cne 'configure-application|register-application-service|start-application-service|application-readiness' -or
+            $history[11] -cnotmatch '^FAILED application-readiness [A-Za-z0-9]+$') { throw 'Installation is not eligible for automatic repair.' }
+    } elseif ($AllowIncomplete) {
+        throw 'Completed installation is not eligible for failed-install repair.'
+    }
     $hashes = [ordered]@{}
     foreach ($name in @('admin\provision.env','config\application.env','config\server.json','database\PG_VERSION','database\postgresql.conf','database\postgresql.auto.conf','database\pg_hba.conf')) {
         $path = Join-Path $DataRoot $name
@@ -145,8 +190,8 @@ function Get-RetainedDataIdentity([string]$Mode) {
     if (@(Get-ChildItem -LiteralPath $tablespaces -Force).Count) { throw 'External tablespaces not supported.' }
     return ([ordered]@{version=1;mode=$Mode;hashes=$hashes} | ConvertTo-Json -Depth 4 -Compress)
 }
-function Write-RetainedDataIdentity([string]$Mode) {
-    $identity = Get-RetainedDataIdentity $Mode
+function Write-RetainedDataIdentity([string]$Mode,[switch]$AllowIncomplete) {
+    $identity = Get-RetainedDataIdentity $Mode -AllowIncomplete:$AllowIncomplete
     $target = Join-Path $DataRoot 'admin\retained-installation.json'
     if (Test-Path -LiteralPath $target) { throw 'Retained marker already exists.' }
     $temp = Join-Path $DataRoot ('admin\retained-' + [Guid]::NewGuid().ToString('N') + '.tmp')
@@ -158,8 +203,8 @@ function Write-RetainedDataIdentity([string]$Mode) {
     } finally { $stream.Dispose() }
     [IO.File]::Move($temp,$target)
 }
-function Assert-RetainedDataIdentity([string]$Mode) {
-    $identity = Get-RetainedDataIdentity $Mode
+function Assert-RetainedDataIdentity([string]$Mode,[switch]$AllowIncomplete) {
+    $identity = Get-RetainedDataIdentity $Mode -AllowIncomplete:$AllowIncomplete
     $target = Join-Path $DataRoot 'admin\retained-installation.json'
     Assert-NotLink $target
     if ((Get-Item -LiteralPath $target).Length -gt 4096 -or (Get-Content -LiteralPath $target -Raw) -cne $identity) { throw 'Retained identity mismatch.' }

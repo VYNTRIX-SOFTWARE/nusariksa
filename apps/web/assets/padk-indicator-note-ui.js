@@ -13,7 +13,7 @@ export function validateDraftIndicatorList(data,category){
     ||data.catalogStatus!=='DRAFT_UNVERIFIED'||data.sourcePdfVerified!==false
     ||data.scoringAvailable!==false||data.approvalAvailable!==false
     ||!Array.isArray(data.indicators)||data.indicators.length!==expected)
-    throw new TypeError('Data indikator masih belum tersedia secara aman.');
+    throw new TypeError('Data indikator belum tersedia.');
   for(let index=0;index<data.indicators.length;index++){
     const item=data.indicators[index];
     if(item.number!==index+1||typeof item.workingSummary!=='string'
@@ -41,8 +41,8 @@ export function validateDraftIndicatorList(data,category){
 export function suggestedPadkJustification(rank){
   if(!Number.isInteger(rank)||rank<1||rank>5)
     throw new TypeError('Peringkat sementara tidak valid.');
-  return 'Peringkat sementara '+rank+' dipilih. Kondisi yang ditemukan: '+
-    '[isi kondisi faktual]. Dokumen/hasil pemeriksaan: [isi bukti yang diperiksa].';
+  return 'Peringkat sementara: '+rank+'. Kondisi: '+
+    '[isi kondisi faktual]. Bukti: [isi bukti yang diperiksa].';
 }
 const hasEmptyEvidenceMarker=value=>/\[(?:isi kondisi faktual|isi bukti yang diperiksa)\]/i.test(value);
 export function isDraftIndicatorComplete(item){
@@ -95,7 +95,7 @@ export function getPadkIndicatorGuidance({rank,justification,dirty,revision,edit
   if(!editable)nextAction='Mode baca saja. Periksa alasan penilaian dan dokumen bukti yang tersedia.';
   else if(!rankDone)nextAction='Pilih peringkat sementara setelah membandingkan kriteria.';
   else if(!reasonDone)nextAction='Lengkapi justifikasi minimal 20 karakter berdasarkan kondisi dan bukti yang diperiksa.';
-  else if(dirty)nextAction='Jawaban siap disimpan. Pilih Simpan & lanjut, atau Simpan indikator ini jika ingin melampirkan bukti terlebih dahulu.';
+  else if(dirty)nextAction='Klik Simpan & lanjut untuk indikator berikutnya, atau Simpan indikator ini untuk melampirkan bukti.';
   else if(saved)nextAction='Jawaban sudah tersimpan. Lanjut ke indikator belum lengkap atau periksa dokumen bukti.';
   else nextAction='Simpan jawaban agar progres tercatat di server.';
   return {rankDone,reasonDone,saved,reasonCount,nextAction};
@@ -186,7 +186,7 @@ export function createPadkIndicatorNoteUI({api,onAuthFailure,getUserId,getPermis
     $('pdk-indicator-save-state').textContent=state.dirty
       ?'Perubahan di formulir belum tersimpan. Simpan sebelum berpindah indikator.'
       :active?.revision>0
-        ?'Perubahan sudah tersimpan di server sebagai draft internal.'
+        ?'Perubahan draf telah tersimpan.'
         :'Simpan isian untuk mencatat progres di server.';
     $('pdk-indicator-ready-hint').textContent=progress.total
       ?progress.pending===0

@@ -76,7 +76,7 @@ export const RECOVERY_TEMPLATES=Object.freeze([
   steps:'1. Konfirmasi layanan dan kontrak terkait.\n2. Catat gangguan dan hubungi kanal eskalasi.\n3. Gunakan prosedur alternatif jika tersedia dan disetujui.\n4. Validasi pemulihan bersama pihak terkait.\n5. Catat hasil dan evaluasi SLA.'},
 ]);
 export function recoveryNextStep(plan,count=0){
- if(!plan)return 'Pilih rencana untuk melihat kegiatan berikutnya.';
+ if(!plan)return 'Pilih rencana pemulihan.';
  if(plan.archived_at)return 'Rencana ini diarsipkan. Riwayat dan pengujian yang sudah dicatat tetap tersedia.';
  if(!count)return 'Langkah berikutnya: periksa isi rencana, tetapkan target pemulihan yang relevan, lalu jadwalkan dan laksanakan pengujian nyata.';
  return 'Sudah ada '+count+' catatan pengujian. Tinjau hasil, tindak lanjut, dan kesesuaian prosedur sebelum pembaruan rencana.';
@@ -90,7 +90,7 @@ export function recoveryExerciseGuidance(outcome,plan={}){
  }
  if(outcome==='partial'||outcome==='failed')
   return 'Catat hasil yang benar-benar ditemukan dan kesenjangan yang memerlukan tindak lanjut.';
- return 'Pilih hasil berdasarkan pengujian. Jika belum ada ukuran atau bukti memadai, pilih Belum dapat dinilai.';
+ return 'Pilih hasil sesuai pengujian. Jika ukuran atau bukti belum memadai, pilih Belum dapat dinilai.';
 }
 export function createRecoveryUI({api,getPermissions,onAuthFailure}){
   const recoveryFormUX=createRegisterFormExperience({formId:'ti-recovery-form',

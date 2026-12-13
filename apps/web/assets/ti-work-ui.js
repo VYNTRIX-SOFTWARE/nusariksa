@@ -91,17 +91,17 @@ export function createTiWorkUI({api,getPermissions,onAuthFailure,onOpenRecord,on
     const status=$('ti-work-status');
     if(state.loading){status.textContent='Memuat pekerjaan dari register TI…';return;}
     if(!state.snapshot){
-      status.textContent=state.error||'Ringkasan belum tersedia. Pilih Muat ulang untuk mencoba lagi.';return;
+      status.textContent=state.error||'Ringkasan belum tersedia. Klik Muat ulang.';return;
     }
     const items=state.snapshot.items.filter(item=>
       getPermissions().includes(MODULES[item.type].permission)
       &&(state.filter==='all'||item.type===state.filter));
     status.textContent=items.length
-      ?items.length+' catatan perhatian ditampilkan'+
+      ?items.length+' pekerjaan ditampilkan'+
         (state.snapshot.hasMore?' dari antrean yang lebih besar.':'.')
       :state.snapshot.hasMore&&state.filter!=='all'&&groups.some(g=>g.type===state.filter&&g.count>0)
         ?'Tidak ada catatan modul ini dalam daftar prioritas terbatas. Buka modul untuk melihat seluruh catatannya.'
-        :'Belum ada catatan perhatian pada pilihan ini.';
+        :'Tidak ada pekerjaan pada filter ini.';
     for(const item of items){
       const article=node('article','','ti-work-row');
       const body=node('div','','ti-work-content');
@@ -137,7 +137,7 @@ export function createTiWorkUI({api,getPermissions,onAuthFailure,onOpenRecord,on
       if(seq!==state.request)return;
       state.snapshot=null;
       if(onAuthFailure(error))return;
-      state.error='Data pekerjaan tidak dapat dimuat. Periksa koneksi dan pilih Muat ulang.';
+      state.error='Gagal memuat pekerjaan. Periksa koneksi, lalu muat ulang.';
     }finally{
       if(seq===state.request){state.loading=false;sync();render();}
     }

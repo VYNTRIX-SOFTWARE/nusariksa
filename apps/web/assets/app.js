@@ -54,7 +54,7 @@ const state = {
   userId: null, permissions: [], assessments: [], load: 'loading', page: 'overview',
   year: 'all', status: 'all', search: '', sort: 'newest', workspaceOrigin:'assessments',
 };
-const pages = {overview: 'Dashboard', assessments: 'Daftar Asesmen', reviews: 'Review & Persetujuan', reports: 'Laporan Asesmen', catalogs: 'Katalog Kontrol', maturity: 'Metodologi Maturitas', 'maturity-assessments': 'Penilaian Maturitas', 'padk-preparations':'Persiapan PADK', 'padk-crosswalk':'QA Pemetaan PADK', 'admin-onboarding':'Akses Pengguna', 'ti-assets':'Inventaris Aset TI', 'ti-risks':'Register Risiko TI', 'ti-incidents':'Insiden TI/Siber', 'ti-findings':'Tindak Lanjut Temuan', 'ti-vendors':'Vendor TI', 'ti-recovery':'Rencana Pemulihan TI', 'ti-work':'Pusat Pekerjaan TI', workspace: 'Assessment Workspace'};
+const pages = {overview: 'Dashboard', assessments: 'Daftar Asesmen', reviews: 'Pemeriksaan dan Persetujuan', reports: 'Laporan Asesmen', catalogs: 'Katalog Kontrol', maturity: 'Metodologi Maturitas', 'maturity-assessments': 'Penilaian Maturitas', 'padk-preparations':'Persiapan PADK', 'padk-crosswalk':'QA Pemetaan PADK', 'admin-onboarding':'Akses Pengguna', 'ti-assets':'Inventaris Aset TI', 'ti-risks':'Register Risiko TI', 'ti-incidents':'Insiden TI/Siber', 'ti-findings':'Tindak Lanjut Temuan', 'ti-vendors':'Vendor TI', 'ti-recovery':'Rencana Pemulihan TI', 'ti-work':'Daftar Pekerjaan TI', workspace: 'Assessment Workspace'};
 
 function show(screen) {
   for (const [name, element] of Object.entries(screens)) element.hidden = name !== screen;
@@ -569,7 +569,7 @@ $('mfa-setup-form').addEventListener('submit',async event=>{
     $('mfa-confirm-code').focus();
   }catch(err){
     mfaError(err instanceof ApiError&&err.status===401
-      ?'Password lama tidak sesuai.'
+      ?'Kata sandi lama tidak sesuai.'
       :err instanceof ApiError&&err.status===503
         ?'Kunci MFA server belum dikonfigurasi.'
         :'Tidak dapat memulai pengaturan MFA.');
@@ -622,23 +622,23 @@ $('change-password-form').addEventListener('submit',async event=>{
   const error=$('change-password-error'),submit=$('change-password-submit');
   error.hidden=true;error.textContent='';
   if(newPassword!==$('confirm-password').value){
-    error.textContent='Konfirmasi password baru tidak sama.';error.hidden=false;return;
+    error.textContent='Konfirmasi kata sandi tidak cocok.';error.hidden=false;return;
   }
   if(current===newPassword){
-    error.textContent='Password baru harus berbeda dari password lama.';error.hidden=false;return;
+    error.textContent='Kata sandi baru harus berbeda dari kata sandi lama.';error.hidden=false;return;
   }
   submit.disabled=true;
   try{
     await changePassword(current,newPassword);
     closePasswordDialog();
-    notice('Password berhasil diganti. Semua sesi lama telah dicabut.');
+    notice('Kata sandi telah diganti. Sesi lama telah diakhiri.');
   }catch(err){
     if(authFailure(err))return;
     error.textContent=err instanceof ApiError&&err.status===401
-      ?'Password lama tidak sesuai, atau sesi sudah berakhir.'
+      ?'Kata sandi lama tidak sesuai, atau sesi sudah berakhir.'
       :err instanceof ApiError&&err.status===400
-        ?'Password baru tidak valid. Gunakan minimal 12 karakter yang berbeda dari sebelumnya.'
-        :'Tidak dapat mengganti password. Coba kembali.';
+        ?'Gunakan kata sandi baru, minimal 12 karakter.'
+        :'Gagal mengganti kata sandi. Coba lagi.';
     error.hidden=false;
   }finally{submit.disabled=false;}
 });

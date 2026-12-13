@@ -1,13 +1,22 @@
 name: Windows installer
 on:
   push:
-    branches: [main, development]
+    branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled]
+  workflow_dispatch:
+
+concurrency:
+  group: windows-installer-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref != 'refs/heads/main' }}
 permissions:
   contents: read
   actions: read
 jobs:
   evaluation:
+    # A draft without an explicit Windows request is not a failed build.
+    # Ready-for-review and main always execute the entire evaluation.
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false || contains(github.event.pull_request.labels.*.name, 'windows-test') }}
     runs-on: windows-2025
     timeout-minutes: 75
     outputs:
@@ -64,6 +73,18 @@ jobs:
           if (-not (Test-Path Cargo.lock)) { throw 'Committed Cargo.lock is required.' }
           cargo metadata --locked --format-version 1 --no-deps | Out-Null
           if ($LASTEXITCODE -ne 0) { throw 'Cargo.lock invalid.' }
+      - name: Cache arsip dependensi Rust
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: nr-rust-download-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/Cargo.lock') }}
+      - name: Cache runtime terkunci
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/nr-runtime-cache
+          key: nr-runtime-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('installer/windows/dependencies.json') }}
       - name: Audit advisori dependensi Rust
         shell: pwsh
         working-directory: desktop
@@ -74,6 +95,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Rust dependency audit failed.' }
       - name: Bangun installer evaluasi
         shell: powershell
+        env:
+          NR_RUNTIME_CACHE: ${{ runner.temp }}/nr-runtime-cache
         run: .\installer\windows\build.ps1 -EvaluationBuild
       - name: Uji pemisahan mode Client dan Server
         shell: powershell
@@ -104,7 +127,9 @@ jobs:
             dist/NusaRiksa-source.zip
             dist/NusaRiksa-sbom.cdx.json
           if-no-files-found: error
-          retention-days: 7
+          # The contents are already compressed; avoid compressing again.
+          compression-level: 0
+          retention-days: ${{ github.ref == 'refs/heads/main' && 7 || 2 }}
       - name: Verifikasi metadata artefak yang baru diunggah
         shell: pwsh
         env:

@@ -44,7 +44,7 @@ export function createPadkEvidenceUI({api,onAuthFailure,getUserId,getPermissions
   function render(files){
     const root=$('pdk-evidence-list');root.replaceChildren();
     if(!files.length){
-      root.append(element('p','Belum ada dokumen bukti aktual untuk indikator ini.'));
+      root.append(element('p','Belum ada bukti untuk indikator ini.'));
       return;
     }
     for(const file of files){
@@ -102,7 +102,7 @@ export function createPadkEvidenceUI({api,onAuthFailure,getUserId,getPermissions
       busy=false;sync();
       await reload();
       if(generation+1===nonce)
-        inform('Bukti berhasil disimpan terenkripsi dan tidak dapat diubah.','success');
+        inform('Bukti telah disimpan terenkripsi dan tidak dapat diubah.','success');
     }catch(error){
       if(generation!==nonce)return;
       if(onAuthFailure(error))return;

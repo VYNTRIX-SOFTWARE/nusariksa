@@ -86,7 +86,7 @@ export function createRiskRegisterUI({api,getPermissions,onAuthFailure}){
     $('ti-risk-title').value=reference.title;
     $('ti-risk-scenario').value=reference.scenario;
     $('ti-risk-code').value='AUTO';
-    $('ti-risk-code-hint').textContent='Nomor dibuat otomatis oleh server saat disimpan.';
+    $('ti-risk-code-hint').textContent='Nomor dibuat otomatis saat disimpan.';
     $('ti-risks-form').dataset.referenceCode=reference.id;
     $('ti-risk-example-hint').textContent='Draft dari database disiapkan. Tentukan kemungkinan, dampak, PIC, target dan mitigasi berdasarkan kondisi lembaga.';
   }
@@ -310,7 +310,7 @@ export function createRiskRegisterUI({api,getPermissions,onAuthFailure}){
     const form=$('ti-risks-form');form.reset();
     $('ti-risk-code').value=risk?.risk_code??'AUTO';
     $('ti-risk-code').readOnly=true;
-    $('ti-risk-code-hint').textContent=risk?'Kode permanen tidak dapat diubah.':'Nomor dibuat otomatis oleh server saat disimpan.';
+    $('ti-risk-code-hint').textContent=risk?'Kode permanen tidak dapat diubah.':'Nomor dibuat otomatis saat disimpan.';
     $('ti-risk-title').value=risk?.title??'';
     $('ti-risk-scenario').value=risk?.scenario??'';
     const select=$('ti-risk-asset-id');
@@ -420,7 +420,7 @@ export function createRiskRegisterUI({api,getPermissions,onAuthFailure}){
     const example=riskExampleById($('ti-risk-example').value,state.references);
     $('ti-risk-example-hint').textContent=example?
       'Contoh: '+example.scenario+' Pilih Gunakan contoh jika sesuai.':
-      'Pilih contoh bila relevan, lalu gunakan dan sesuaikan berdasarkan kondisi lembaga.';
+      'Pilih contoh yang sesuai, lalu sesuaikan dengan kondisi lembaga.';
   });
   $('ti-risk-use-example').addEventListener('click',()=>{
     const chosen=riskExampleById($('ti-risk-example').value,state.references);
@@ -431,7 +431,7 @@ export function createRiskRegisterUI({api,getPermissions,onAuthFailure}){
     $('ti-risk-scenario').value=chosen.scenario;
     $('ti-risk-code').value='AUTO';
     $('ti-risks-form').dataset.referenceCode=chosen.id;
-    $('ti-risk-example-hint').textContent='Contoh dari database diterapkan. Sesuaikan, lalu isi seluruh nilai faktual lembaga.';
+    $('ti-risk-example-hint').textContent='Contoh telah digunakan. Sesuaikan isian dan nilai risiko dengan kondisi lembaga.';
   });
   $('ti-risks-clear-filters').addEventListener('click',()=>{
     $('ti-risks-search').value='';$('ti-risks-view').value='active';
@@ -473,7 +473,7 @@ export function createRiskRegisterUI({api,getPermissions,onAuthFailure}){
           :source?{...data,referenceCode:source}:data,
       }));
       $('ti-risks-dialog').close();
-      message(id?'Risiko berhasil diperbarui.':'Risiko berhasil dicatat.','success');
+      message(id?'Risiko telah diperbarui.':'Risiko telah dicatat.','success');
       await load();await detail(record.id);
     }catch(error){
       if(!onAuthFailure(error)){

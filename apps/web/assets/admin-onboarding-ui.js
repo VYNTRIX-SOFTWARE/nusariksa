@@ -50,7 +50,7 @@ export function createAdminOnboardingUI({api,getPermissions,onAuthFailure}){
     $('admin-users-refresh').disabled=state.busy||!allowed();
     const root=$('admin-users-list');root.replaceChildren();
     if(!state.users.length){
-      root.append(text('p','Belum ada data akun atau daftar belum dimuat.','workspace-help'));
+      root.append(text('p','Belum ada akun yang ditampilkan.','workspace-help'));
       return;
     }
     for(const user of state.users){
@@ -117,10 +117,10 @@ export function createAdminOnboardingUI({api,getPermissions,onAuthFailure}){
       $('admin-invite-token').textContent=created.invitationToken;
       $('admin-invite-result').hidden=false;
       $('admin-invite-form').reset();
-      feedback('Undangan berhasil dibuat. Salin kode sekarang dan kirim melalui saluran aman.','success');
+      feedback('Undangan telah dibuat. Salin kode dan kirim secara aman.','success');
       await load({preserveMessage:true});
     }catch(error){
-      if(!onAuthFailure(error))feedback('Gagal mengundang. Periksa alamat email atau duplikasi akun.','error');
+      if(!onAuthFailure(error))feedback('Gagal membuat undangan. Periksa email dan pastikan akun belum terdaftar.','error');
     }finally{state.busy=false;render();}
   });
   $('admin-invite-hide').addEventListener('click',conceal);

@@ -25,14 +25,55 @@ OutputBaseFilename=NusaRiksa-Setup-x64-evaluation
 Compression=lzma2/fast
 SolidCompression=yes
 WizardStyle=modern
-LicenseFile={#StageDir}\application\LICENSE
+WizardSizePercent=120
+DisableWelcomePage=no
+SetupIconFile=..\..\desktop\icons\icon.ico
+WizardImageFile=branding\wizard.bmp
+WizardSmallImageFile=branding\header.bmp
+WizardImageBackColor=$321B0B
+WizardSmallImageBackColor=clWhite
+UninstallDisplayIcon={app}\nusariksa.ico
+LicenseFile={#StageDir}\application\LISENSI-PENGGUNA.txt
 CloseApplications=no
 RestartApplications=no
+[Messages]
+WelcomeLabel1=Instalasi NusaRiksa
+WelcomeLabel2=Pasang aplikasi dan pilih jenis instalasi sesuai kebutuhan. Untuk pemasangan baru, siapkan akun administrator setelah layanan selesai dipasang.
+SetupAppTitle=Instalasi
+SetupWindowTitle=Instalasi - %1
+WizardLicense=Ketentuan Penggunaan
+LicenseLabel=Baca ringkasan ketentuan sebelum melanjutkan.
+LicenseLabel3=Ringkasan berikut membantu Anda memahami lisensi NusaRiksa. Lisensi lengkap tetap disertakan.
+LicenseAccepted=Saya &menyetujui ketentuan lisensi
+LicenseNotAccepted=Saya &tidak menyetujui ketentuan lisensi
+ButtonBack=< &Kembali
+ButtonNext=&Lanjut >
+ButtonInstall=&Pasang
+ButtonCancel=Batal
+ButtonFinish=&Selesai
+WizardReady=Siap Memasang
+ReadyLabel1=Instalasi siap memasang [name] pada komputer Anda.
+ReadyLabel2a=Klik Pasang untuk melanjutkan, atau Kembali untuk meninjau pengaturan.
+ReadyLabel2b=Klik Pasang untuk melanjutkan.
+WizardPreparing=Menyiapkan Instalasi
+PreparingDesc=Instalasi sedang menyiapkan [name].
+WizardInstalling=Memasang Aplikasi
+InstallingLabel=Mohon tunggu selama [name] dipasang.
+FinishedHeadingLabel=Instalasi [name] Selesai
+FinishedLabelNoIcons=[name] telah dipasang.
+FinishedLabel=[name] telah dipasang. Untuk Standalone dan Server baru, buat akun administrator pertama melalui pilihan di bawah.
+ClickFinish=Klik Selesai untuk menutup installer.
 [Files]
+Source: "..\..\desktop\icons\icon.ico"; DestDir: "{app}"; DestName: "nusariksa.ico"; Flags: ignoreversion
+Source: "{#StageDir}\tools\repair-preflight.ps1"; Flags: dontcopy
+Source: "{#StageDir}\tools\archive-orphan.ps1"; Flags: dontcopy
+Source: "{#StageDir}\tools\common.ps1"; Flags: dontcopy
+Source: "{#StageDir}\tools\server-firewall.ps1"; Flags: dontcopy
 Source: "{#StageDir}\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"; Flags: dontcopy
 Source: "{#StageDir}\NusaRiksa.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: HasDesktop
 Source: "{#StageDir}\NusaRiksaManager.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: HasServer
 Source: "{#StageDir}\application\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#StageDir}\application\LISENSI-PENGGUNA.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\application\NOTICE.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\application\TRADEMARKS.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\mode-standalone.txt"; DestDir: "{app}"; DestName: "installation-mode.txt"; Flags: ignoreversion; Check: IsStandalone
@@ -49,13 +90,16 @@ Root: HKLM64; Subkey: "Software\VYNTRIX\NusaRiksa"; ValueType: string; ValueName
 Name: "{autoprograms}\NusaRiksa"; Filename: "{app}\NusaRiksa.exe"; Check: HasDesktop
 Name: "{autoprograms}\NusaRiksa Manager"; Filename: "{app}\NusaRiksaManager.exe"; Check: HasServer
 Name: "{autodesktop}\NusaRiksa"; Filename: "{app}\NusaRiksa.exe"; Check: HasDesktop
+Name: "{autoprograms}\Penyiapan Awal NusaRiksa"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File ""{app}\tools\bootstrap-wizard.ps1"""; IconFilename: "{app}\nusariksa.ico"; Check: HasServer
+[Run]
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File ""{app}\tools\bootstrap-wizard.ps1"""; Description: "Buat akun administrator pertama"; Flags: postinstall nowait skipifsilent runascurrentuser; Check: OfferInitialSetup
 [Code]
 var
   ProvisionFailed: Boolean;
   ModePage, ServerDesktopPage: TInputOptionWizardPage;
   InitialMode: Integer;
   InitialServerDesktop: Boolean;
-  ReattachRequested: Boolean;
+  ReattachRequested, RepairRequested, RepairPrepared, ArchiveRequested, ArchivePrepared: Boolean;
 
 function IsStandalone(): Boolean;
 begin
@@ -73,6 +117,10 @@ function HasServer(): Boolean;
 begin
   Result := not IsClient();
 end;
+function OfferInitialSetup(): Boolean;
+begin
+  Result := HasServer() and not RepairRequested and not ReattachRequested and not ProvisionFailed;
+end;
 function HasDesktop(): Boolean;
 begin
   Result := IsStandalone() or IsClient() or
@@ -86,9 +134,36 @@ begin
   else RaiseException('Jenis instalasi tidak valid.');
 end;
 
+function RepairCandidate(): Boolean;
+begin
+  Result := DirExists(ExpandConstant('{autopf}\NusaRiksa')) and
+    DirExists(ExpandConstant('{commonappdata}\NusaRiksa')) and
+    FileExists(ExpandConstant('{autopf}\NusaRiksa\installation-mode.txt')) and
+    FileExists(ExpandConstant('{commonappdata}\NusaRiksa\installation-status.txt')) and
+    not RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\NusaRiksa-Database') and
+    not RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\NusaRiksa-Application');
+end;
+
+function OrphanCandidate(): Boolean;
+begin
+  Result := DirExists(ExpandConstant('{commonappdata}\NusaRiksa')) and
+    not DirExists(ExpandConstant('{autopf}\NusaRiksa')) and
+    not FileExists(ExpandConstant('{autopf}\NusaRiksa')) and
+    not RegKeyExists(HKLM64, 'Software\VYNTRIX\NusaRiksa') and
+    not RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\NusaRiksa-Database') and
+    not RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\NusaRiksa-Application') and
+    not FileExists(ExpandConstant('{commonappdata}\NusaRiksa\admin\retained-installation.json'));
+end;
+
 function HasCollision(): Boolean;
 begin
-  Result := (not ReattachRequested and DirExists(ExpandConstant('{commonappdata}\NusaRiksa')))
+  if RepairRequested then begin
+    Result := (not RepairPrepared and not RepairCandidate()) or
+      RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\NusaRiksa-Database') or
+      RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\NusaRiksa-Application');
+    exit;
+  end;
+  Result := (not ReattachRequested and not (ArchiveRequested and OrphanCandidate()) and DirExists(ExpandConstant('{commonappdata}\NusaRiksa')))
     or FileExists(ExpandConstant('{commonappdata}\NusaRiksa'))
     or DirExists(ExpandConstant('{autopf}\NusaRiksa'))
     or FileExists(ExpandConstant('{autopf}\NusaRiksa'))
@@ -98,13 +173,17 @@ begin
 end;
 
 function InitializeSetup(): Boolean;
-var I: Integer; Arg: String; SeenMode: Boolean;
+var I, PriorMode: Integer; Arg: String; SeenMode: Boolean; Marker: AnsiString;
 begin
   Result := False;
   InitialMode := 0;
   InitialServerDesktop := False;
   SeenMode := False;
   ReattachRequested := False;
+  RepairRequested := False;
+  RepairPrepared := False;
+  ArchiveRequested := False;
+  ArchivePrepared := False;
   for I := 1 to ParamCount do begin
     Arg := Lowercase(ParamStr(I));
     if Pos('/mode=', Arg) = 1 then begin
@@ -122,11 +201,42 @@ begin
       end;
     end;
     if Arg = '/serverdesktop' then InitialServerDesktop := True;
+    if Arg = '/archiveolddata' then begin
+      if ArchiveRequested then exit;
+      ArchiveRequested := True;
+    end;
+    if Arg = '/repair' then begin
+      if RepairRequested then exit;
+      RepairRequested := True;
+    end;
     if Arg = '/reattach' then begin
       if ReattachRequested then exit;
       ReattachRequested := True;
     end;
   end;
+  if (RepairRequested and ReattachRequested) or
+     (ArchiveRequested and (RepairRequested or ReattachRequested)) then exit;
+  if not RepairRequested and not ReattachRequested and OrphanCandidate() then begin
+    if not ArchiveRequested and not WizardSilent() then
+      ArchiveRequested := SuppressibleMsgBox(
+        'Data NusaRiksa lama masih tersimpan, tetapi program sudah dihapus. Arsipkan data lama dan mulai instalasi baru? Data lama tidak dihapus dan tidak otomatis dipulihkan. Pilih Tidak untuk membatalkan.',
+        mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES;
+  end else if ArchiveRequested then exit;
+  if not ReattachRequested and RepairCandidate() then begin
+    if not LoadStringFromFile(ExpandConstant('{autopf}\NusaRiksa\installation-mode.txt'), Marker) then exit;
+    if String(Marker) = 'standalone' then PriorMode := 0
+    else if String(Marker) = 'server' then PriorMode := 1
+    else exit;
+    if SeenMode and (InitialMode <> PriorMode) then exit;
+    if not RepairRequested and not WizardSilent() then
+      RepairRequested := SuppressibleMsgBox(
+        'Instalasi sebelumnya ditemukan dan layanan tidak aktif. Coba Perbaiki (Repair) dengan mempertahankan database dan konfigurasi? Pilih Tidak untuk membatalkan.',
+        mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES;
+    if RepairRequested then begin
+      InitialMode := PriorMode;
+      InitialServerDesktop := (PriorMode = 1) and FileExists(ExpandConstant('{autopf}\NusaRiksa\NusaRiksa.exe'));
+    end;
+  end else if RepairRequested then exit;
   if InitialServerDesktop and (InitialMode <> 1) then begin
     Log('/SERVERDESKTOP requires /MODE=server.');
     exit;
@@ -143,15 +253,15 @@ end;
 procedure InitializeWizard();
 begin
   ModePage := CreateInputOptionPage(wpWelcome, 'Pilih jenis instalasi',
-    'Sesuaikan dengan penggunaan NusaRiksa di lembaga Anda.',
-    'Pilih salah satu jenis instalasi:', True, False);
-  ModePage.Add('Standalone - aplikasi dan database pada satu komputer');
-  ModePage.Add('Server - layanan pusat untuk jaringan lokal');
-  ModePage.Add('Client - aplikasi desktop yang terhubung ke server');
+    'Pilih lokasi aplikasi dan database.',
+    'Jenis instalasi:', True, False);
+  ModePage.Add('Standalone - aplikasi dan database di komputer ini');
+  ModePage.Add('Server - database dan layanan aplikasi pusat');
+  ModePage.Add('Client - akses ke server NusaRiksa');
   ModePage.SelectedValueIndex := InitialMode;
   ServerDesktopPage := CreateInputOptionPage(ModePage.ID, 'Aplikasi desktop pada server',
-    'Pilih komponen tambahan untuk komputer server.',
-    'Server dapat berjalan tanpa aplikasi desktop:', True, False);
+    'Pasang aplikasi desktop bila server juga digunakan sebagai workstation.',
+    'Komponen desktop:', True, False);
   ServerDesktopPage.Add('Tanpa aplikasi desktop');
   ServerDesktopPage.Add('Sertakan aplikasi desktop');
   if InitialServerDesktop then ServerDesktopPage.SelectedValueIndex := 1
@@ -160,7 +270,8 @@ end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
-  Result := (PageID = ServerDesktopPage.ID) and not IsServer();
+  Result := ((PageID = ServerDesktopPage.ID) and not IsServer()) or
+    (RepairRequested and ((PageID = ModePage.ID) or (PageID = ServerDesktopPage.ID)));
 end;
 
 function RuntimeAvailable(): Boolean;
@@ -171,6 +282,56 @@ begin
     'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
     'pv', RuntimeVersion);
   Result := Result and (RuntimeVersion <> '') and (RuntimeVersion <> '0.0.0.0');
+end;
+
+function PrepareArchive(): String;
+var ExitCode: Integer;
+begin
+  Result := '';
+  if not ArchiveRequested or ArchivePrepared then exit;
+  if not OrphanCandidate() then begin
+    Result := 'Kondisi data lama berubah. Instalasi dibatalkan.';
+    exit;
+  end;
+  ExtractTemporaryFile('archive-orphan.ps1');
+  ExtractTemporaryFile('common.ps1');
+  ExtractTemporaryFile('server-firewall.ps1');
+  if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ExpandConstant('{tmp}\archive-orphan.ps1') + '"',
+      ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ExitCode) then begin
+    Result := 'Pengarsipan data lama tidak dapat dijalankan.';
+    exit;
+  end;
+  if ExitCode <> 0 then begin
+    Result := 'Data lama tidak dapat diarsipkan dengan aman. Hubungi administrator. Data tidak dihapus.';
+    exit;
+  end;
+  ArchivePrepared := True;
+end;
+
+function PrepareRepair(): String;
+var ExitCode: Integer;
+begin
+  Result := '';
+  if ArchiveRequested then begin
+    Result := PrepareArchive();
+    exit;
+  end;
+  if not RepairRequested or RepairPrepared then exit;
+  ExtractTemporaryFile('repair-preflight.ps1');
+  ExtractTemporaryFile('common.ps1');
+  ExtractTemporaryFile('server-firewall.ps1');
+  if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ExpandConstant('{tmp}\repair-preflight.ps1') + '" -Mode ' + InstallModeValue(''),
+      ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ExitCode) then begin
+    Result := 'Pemeriksaan Repair tidak dapat dijalankan.';
+    exit;
+  end;
+  if ExitCode <> 0 then begin
+    Result := 'Data belum memenuhi syarat Repair otomatis. Data tidak dihapus. Hubungi administrator.';
+    exit;
+  end;
+  RepairPrepared := True;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -185,7 +346,10 @@ begin
     Result := 'Instalasi atau data NusaRiksa sebelumnya ditemukan.';
     exit;
   end;
-  if RuntimeAvailable() then exit;
+  if RuntimeAvailable() then begin
+    Result := PrepareRepair();
+    exit;
+  end;
   ExtractTemporaryFile('MicrosoftEdgeWebView2RuntimeInstallerX64.exe');
   Installer := ExpandConstant('{tmp}\MicrosoftEdgeWebView2RuntimeInstallerX64.exe');
   if Lowercase(GetSHA256OfFile(Installer)) <> Lowercase('{#WebView2Sha256}') then begin
@@ -203,7 +367,9 @@ begin
     exit;
   end;
   if not RuntimeAvailable() then
-    Result := 'WebView2 Runtime per-machine belum tersedia.';
+    Result := 'WebView2 Runtime per-machine belum tersedia.'
+  else
+    Result := PrepareRepair();
 end;
 
 function RunLocalScript(Name: String): Boolean;
@@ -222,12 +388,14 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if (CurStep = ssPostInstall) and HasServer() then begin
-    if ReattachRequested then
+    if RepairRequested then
+      ProvisionFailed := not RunLocalScript('repair.ps1')
+    else if ReattachRequested then
       ProvisionFailed := not RunLocalScript('reattach.ps1')
     else
       ProvisionFailed := not RunLocalScript('install.ps1');
     if ProvisionFailed then
-      RaiseException('Penyiapan layanan gagal. Data yang terbentuk tidak dihapus.');
+      RaiseException('Penyiapan layanan gagal. Data dipertahankan. Jalankan kembali installer untuk mencoba Repair jika tersedia.');
   end;
 end;
 
