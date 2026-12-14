@@ -36,6 +36,7 @@ $journal = Join-Path $DataRoot 'installation-status.txt'
 function Set-InstallStage([string]$Name) {
     $script:stage = $Name
     [IO.File]::AppendAllText($journal,$Name + [Environment]::NewLine)
+    [Console]::WriteLine('NR_PROGRESS:' + $Name)
 }
 try {
     if ($Reattach) {
