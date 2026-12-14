@@ -59,7 +59,17 @@ if ($p.ExitCode -eq 0 -or (Test-Path -LiteralPath $pending) -or (Get-Content -Li
 Assert-DataAndServices
 Write-Output 'PASS: updater resolves interrupted replacement and restores previous program.'
 
-$p = Start-Process -FilePath $exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+$updateLog = Join-Path ([IO.Path]::GetTempPath()) ('nr-update-' + [Guid]::NewGuid().ToString('N') + '.log')
+try {
+    $p = Start-Process -FilePath $exe -ArgumentList ('/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG="' + $updateLog + '"') -Wait -PassThru
+    $stageLog = Get-Content -LiteralPath $updateLog -Raw
+    foreach ($stageMarker in @('NR_PROGRESS:update-preflight','NR_PROGRESS:update-backup','NR_PROGRESS:update-swap','NR_PROGRESS:update-verify','NR_PROGRESS:update-finalize')) {
+        if (-not $stageLog.Contains($stageMarker)) { throw ('Missing updater progress marker: ' + $stageMarker) }
+    }
+    Write-Output 'PASS: actual updater receives transaction progress events.'
+} finally {
+    if (Test-Path -LiteralPath $updateLog) { Remove-Item -LiteralPath $updateLog -Force }
+}
 if ($p.ExitCode -ne 0 -or (Test-Path -LiteralPath $pending) -or (Test-Path -LiteralPath $marker) -or (Count-VerifiedBackup) -ne ($baseline+3)) { throw 'Lightweight executable update failed.' }
 Assert-DataAndServices
 Write-Output 'PASS: actual lightweight update executable preserves data and restarts services without uninstall.'
