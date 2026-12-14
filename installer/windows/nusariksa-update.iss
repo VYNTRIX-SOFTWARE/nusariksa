@@ -52,7 +52,9 @@ Source: "update.ps1"; Flags: dontcopy
 Source: "common.ps1"; Flags: dontcopy
 Source: "server-firewall.ps1"; Flags: dontcopy
 [Code]
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+#include "wizard-progress.iss"
+
+function PerformUpdate(): String;
 var ExitCode: Integer; PackageFile, Arguments: String;
 begin
   Result := '';
@@ -61,6 +63,7 @@ begin
   ExtractTemporaryFile('common.ps1');
   ExtractTemporaryFile('server-firewall.ps1');
   PackageFile := ExpandConstant('{tmp}\upgrade-payload.zip');
+  ShowWorkStage('Memverifikasi checksum paket pembaruan...');
   if Lowercase(GetSHA256OfFile(PackageFile)) <> Lowercase('{#PayloadSha256}') then begin
     Result := 'Checksum paket tidak sesuai.';
     exit;
@@ -68,8 +71,9 @@ begin
   Arguments := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
     ExpandConstant('{tmp}\update.ps1') + '" -Payload "' + PackageFile +
     '" -PayloadSha256 {#PayloadSha256}';
-  if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-      Arguments, ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ExitCode) then begin
+  ShowWorkStage('Memeriksa instalasi NusaRiksa yang sudah ada...');
+  if not ExecAndLogOutput(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      Arguments, ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ExitCode, @OnWorkOutput) then begin
     Result := 'Pembaruan tidak dapat dijalankan.';
     exit;
   end;
@@ -78,4 +82,15 @@ begin
     Result := 'Transaksi sebelumnya telah dipulihkan. Jalankan kembali updater jika diperlukan.'
   else if ExitCode <> 0 then
     Result := 'Pembaruan tidak selesai. Jangan uninstall atau hapus data. Periksa layanan dan jalankan kembali updater jika pemulihan diperlukan.';
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  BeginWorkPage('Memperbarui NusaRiksa', 'Backup dan pembaruan aplikasi berlangsung secara bertahap.',
+    'Menyiapkan paket pembaruan...');
+  try
+    Result := PerformUpdate();
+  finally
+    EndWorkPage();
+  end;
 end;
