@@ -37,6 +37,7 @@ LicenseFile={#StageDir}\application\LISENSI-PENGGUNA.txt
 CloseApplications=no
 RestartApplications=no
 [Messages]
+ClickNext=Klik Lanjut untuk melanjutkan, atau Batal untuk keluar dari instalasi.
 WelcomeLabel1=Instalasi NusaRiksa
 WelcomeLabel2=Pasang aplikasi dan pilih jenis instalasi sesuai kebutuhan. Untuk pemasangan baru, siapkan akun administrator setelah layanan selesai dipasang.
 SetupAppTitle=Instalasi
