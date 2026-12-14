@@ -122,10 +122,37 @@ fn require_connection(window: &WebviewWindow) -> Result<(), String> {
     Ok(())
 }
 
-fn config_path(app: &AppHandle) -> Result<PathBuf, String> {
+fn config_path(app: &AppHandle, client: bool) -> Result<PathBuf, String> {
     app.path().app_config_dir()
-        .map(|dir| dir.join("server-origin.txt"))
+        .map(|dir| dir.join(if client { "client-origin-v1.txt" } else { "server-origin.txt" }))
         .map_err(|_| "Direktori konfigurasi tidak tersedia.".into())
+}
+
+// Installation default is placed in Program Files by the elevated installer.
+fn installed_client_origin() -> Result<String, String> {
+    let exe = std::env::current_exe().map_err(|_| "Lokasi aplikasi tidak diketahui.".to_owned())?;
+    let path = exe.parent().ok_or("Lokasi aplikasi tidak diketahui.")?.join("client-origin.txt");
+    match fs::symlink_metadata(&path) {
+        Ok(meta) if meta.is_file() && !meta.file_type().is_symlink() && meta.len() <= 512 => {
+            let raw = fs::read_to_string(path).map_err(|_| "Alamat server instalasi tidak dapat dibaca.".to_owned())?;
+            origin_for_mode(&raw, true, "").map(|url| url.origin().ascii_serialization())
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        _ => Err("Alamat server instalasi tidak valid.".into()),
+    }
+}
+
+fn client_preference(raw: &str, installed: &str) -> String {
+    // Bind a per-user override to the installation default. A changed default
+    // on a new installation must not silently reuse a different old server.
+    if let Some((seed, candidate)) = raw.split_once('\n') {
+        if seed == installed {
+            if let Ok(url) = origin_for_mode(candidate, true, "") {
+                return url.origin().ascii_serialization();
+            }
+        }
+    }
+    installed.to_owned()
 }
 
 #[tauri::command]
@@ -134,7 +161,32 @@ fn saved_origin(window: WebviewWindow, app: AppHandle, local_only: Option<bool>)
     let client = installed_client()?;
     let local = if client { String::new() } else { installed_local_origin()? };
     if local_only.unwrap_or(false) { return Ok(local); }
-    let path = config_path(&app)?;
+    let path = config_path(&app, client)?;
+    if client {
+        let installed = installed_client_origin().unwrap_or_default();
+        if let Ok(meta) = fs::metadata(&path) {
+            if meta.is_file() && meta.len() <= 1025 {
+                if let Ok(raw) = fs::read_to_string(&path) {
+                    return Ok(client_preference(&raw, &installed));
+                }
+            }
+        }
+        // Older Client installations without a default can recover their
+        // previously validated HTTPS preference from the old layout.
+        if installed.is_empty() && !path.exists() {
+            let legacy = config_path(&app, false)?;
+            if let Ok(meta) = fs::metadata(&legacy) {
+                if meta.is_file() && meta.len() <= 512 {
+                    if let Ok(raw) = fs::read_to_string(legacy) {
+                        if let Ok(url) = origin_for_mode(&raw, true, "") {
+                            return Ok(url.origin().ascii_serialization());
+                        }
+                    }
+                }
+            }
+        }
+        return Ok(installed);
+    }
     match fs::metadata(&path) {
         Ok(meta) if meta.len() <= 512 => {
             let raw = fs::read_to_string(path).map_err(|_| "Konfigurasi tidak dapat dibaca.".to_owned())?;
@@ -189,10 +241,15 @@ async fn connect_server(window: WebviewWindow, app: AppHandle, address: String) 
     }
     probe(&origin).await?;
     // Save only the validated origin, never passwords, cookies or database configuration.
-    let path = config_path(&app)?;
+    let path = config_path(&app, client)?;
+    let value = if client {
+        format!("{}\n{}", installed_client_origin().unwrap_or_default(), origin.origin().ascii_serialization())
+    } else {
+        origin.origin().ascii_serialization()
+    };
     fs::create_dir_all(path.parent().ok_or("Direktori konfigurasi tidak tersedia.")?)
         .map_err(|_| "Konfigurasi tidak dapat disimpan.".to_owned())?;
-    fs::write(&path, origin.origin().ascii_serialization())
+    fs::write(&path, value)
         .map_err(|_| "Konfigurasi tidak dapat disimpan.".to_owned())?;
 
     let nav_origin = origin.clone();
@@ -216,10 +273,7 @@ async fn connect_server(window: WebviewWindow, app: AppHandle, address: String) 
     let owner = app.clone();
     workspace.on_window_event(move |event| {
         if matches!(event, WindowEvent::Destroyed) {
-            if let Some(connection) = owner.get_webview_window(CONNECTION) {
-                let _ = connection.show();
-                let _ = connection.set_focus();
-            }
+            owner.exit(0);
         }
     });
     window.hide().map_err(|_| "Jendela koneksi tidak dapat disembunyikan.".to_owned())?;
@@ -230,7 +284,7 @@ fn main() {
     tauri::Builder::default()
         .setup(|app| {
             WebviewWindowBuilder::new(app, CONNECTION, WebviewUrl::App("index.html".into()))
-                .title("NusaRiksa — Koneksi")
+                .title("NusaRiksa")
                 .inner_size(620.0, 500.0)
                 .min_inner_size(480.0, 420.0)
                 .devtools(false)
@@ -275,6 +329,15 @@ mod tests {
         for invalid in ["2999", "3100", "03001", "3001\n"] { assert!(local_origin_from_port(invalid).is_err()); }
         assert!(origin_for_mode("https://bank.example.test:8443", true, LOCAL).is_ok());
         assert!(origin_for_mode("http://192.168.1.2:3000", true, LOCAL).is_err());
+    }
+    #[test]
+    fn client_preference_respects_installation_default() {
+        let old = "https://old.example.test";
+        let new = "https://new.example.test";
+        assert_eq!(client_preference("https://old.example.test\nhttps://changed.example.test", old), "https://changed.example.test");
+        assert_eq!(client_preference("https://old.example.test\nhttps://changed.example.test", new), new);
+        assert_eq!(client_preference("https://new.example.test\nhttp://localhost:3000", new), new);
+        assert_eq!(client_preference("\nhttps://changed.example.test", ""), "https://changed.example.test");
     }
     #[test]
     fn navigation_and_download_policy() {
