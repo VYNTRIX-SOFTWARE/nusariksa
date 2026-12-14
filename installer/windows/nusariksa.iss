@@ -102,6 +102,8 @@ var
   InitialServerDesktop: Boolean;
   ReattachRequested, RepairRequested, RepairPrepared, ArchiveRequested, ArchivePrepared: Boolean;
 
+#include "wizard-progress.iss"
+
 function IsStandalone(): Boolean;
 begin
   Result := ModePage.SelectedValueIndex = 0;
@@ -294,6 +296,7 @@ begin
     Result := 'Kondisi data lama berubah. Instalasi dibatalkan.';
     exit;
   end;
+  ShowWorkStage('Mengarsipkan data instalasi sebelumnya dengan aman...');
   ExtractTemporaryFile('archive-orphan.ps1');
   ExtractTemporaryFile('common.ps1');
   ExtractTemporaryFile('server-firewall.ps1');
@@ -319,6 +322,7 @@ begin
     exit;
   end;
   if not RepairRequested or RepairPrepared then exit;
+  ShowWorkStage('Memeriksa kelayakan perbaikan instalasi...');
   ExtractTemporaryFile('repair-preflight.ps1');
   ExtractTemporaryFile('common.ps1');
   ExtractTemporaryFile('server-firewall.ps1');
@@ -335,7 +339,7 @@ begin
   RepairPrepared := True;
 end;
 
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+function PrepareLocalPrerequisites(): String;
 var Installer: String; ExitCode: Integer;
 begin
   Result := '';
@@ -351,12 +355,14 @@ begin
     Result := PrepareRepair();
     exit;
   end;
+  ShowWorkStage('Menyiapkan paket WebView2 Runtime...');
   ExtractTemporaryFile('MicrosoftEdgeWebView2RuntimeInstallerX64.exe');
   Installer := ExpandConstant('{tmp}\MicrosoftEdgeWebView2RuntimeInstallerX64.exe');
   if Lowercase(GetSHA256OfFile(Installer)) <> Lowercase('{#WebView2Sha256}') then begin
     Result := 'Checksum paket WebView2 tidak sesuai.';
     exit;
   end;
+  ShowWorkStage('Memasang WebView2 Runtime...');
   if not Exec(Installer, '/silent /install', ExpandConstant('{tmp}'),
       SW_HIDE, ewWaitUntilTerminated, ExitCode) then begin
     Result := 'Installer WebView2 tidak dapat dijalankan.';
@@ -371,6 +377,42 @@ begin
     Result := 'WebView2 Runtime per-machine belum tersedia.'
   else
     Result := PrepareRepair();
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  BeginWorkPage('Menyiapkan instalasi', 'Memeriksa prasyarat sebelum memasang aplikasi.',
+    'Memeriksa lingkungan Windows dan instalasi sebelumnya...');
+  try
+    Result := PrepareLocalPrerequisites();
+  finally
+    EndWorkPage();
+  end;
+end;
+
+function RunProvisionScript(Name: String): Boolean;
+var ExitCode: Integer;
+begin
+  Result := ExecAndLogOutput(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\tools\') + Name + '"',
+    ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ExitCode, @OnWorkOutput);
+  if Result then begin
+    Log('NusaRiksa script ' + Name + ' exit code: ' + IntToStr(ExitCode));
+    Result := ExitCode = 0;
+  end else
+    Log('NusaRiksa script could not start: ' + Name);
+end;
+
+procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);
+var Percent: Integer;
+begin
+  if not WizardSilent() and (MaxProgress > 0) and not WorkPageVisible then begin
+    Percent := Round((CurProgress / MaxProgress) * 100);
+    if HasServer() then
+      WizardForm.PageDescriptionLabel.Caption := 'Tahap 1 dari 2 - Pemasangan berkas: ' + IntToStr(Percent) + '%'
+    else
+      WizardForm.PageDescriptionLabel.Caption := 'Pemasangan berkas: ' + IntToStr(Percent) + '%';
+  end;
 end;
 
 function RunLocalScript(Name: String): Boolean;
@@ -389,12 +431,18 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if (CurStep = ssPostInstall) and HasServer() then begin
-    if RepairRequested then
-      ProvisionFailed := not RunLocalScript('repair.ps1')
-    else if ReattachRequested then
-      ProvisionFailed := not RunLocalScript('reattach.ps1')
-    else
-      ProvisionFailed := not RunLocalScript('install.ps1');
+    BeginWorkPage('Menyiapkan layanan NusaRiksa', 'Tahap 2 dari 2 - Penyiapan database dan layanan aplikasi.',
+      'Memulai penyiapan layanan...');
+    try
+      if RepairRequested then
+        ProvisionFailed := not RunProvisionScript('repair.ps1')
+      else if ReattachRequested then
+        ProvisionFailed := not RunProvisionScript('reattach.ps1')
+      else
+        ProvisionFailed := not RunProvisionScript('install.ps1');
+    finally
+      EndWorkPage();
+    end;
     if ProvisionFailed then
       RaiseException('Penyiapan layanan gagal. Data dipertahankan. Jalankan kembali installer untuk mencoba Repair jika tersedia.');
   end;
