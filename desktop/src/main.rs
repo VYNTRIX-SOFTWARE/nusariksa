@@ -44,18 +44,21 @@ fn canonical_origin(raw: &str, local: &str) -> Result<Url, String> {
     Ok(url)
 }
 
-fn installed_client() -> Result<bool, String> {
+fn installed_mode() -> Result<String, String> {
     let exe = std::env::current_exe().map_err(|_| "Lokasi aplikasi tidak diketahui.".to_owned())?;
     let marker = exe.parent().ok_or("Lokasi aplikasi tidak diketahui.")?.join("installation-mode.txt");
     match fs::read_to_string(marker) {
         Ok(mode) => match mode.as_str() {
-            "client" => Ok(true),
-            "standalone" | "server" => Ok(false),
+            "client" | "standalone" | "server" => Ok(mode),
             _ => Err("Jenis instalasi tidak valid.".into()),
         },
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok("standalone".into()),
         Err(_) => Err("Jenis instalasi tidak dapat dibaca.".into()),
     }
+}
+
+fn installed_client() -> Result<bool, String> {
+    Ok(installed_mode()? == "client")
 }
 
 fn local_origin_from_port(raw: &str) -> Result<String, String> {
@@ -160,7 +163,9 @@ fn saved_origin(window: WebviewWindow, app: AppHandle, local_only: Option<bool>)
     require_connection(&window)?;
     let client = installed_client()?;
     let local = if client { String::new() } else { installed_local_origin()? };
-    if local_only.unwrap_or(false) { return Ok(local); }
+    // A standalone installation always starts against its installed local
+    // port. A saved remote target must not silently redirect this workstation.
+    if local_only.unwrap_or(false) || installed_mode()? == "standalone" { return Ok(local); }
     let path = config_path(&app, client)?;
     if client {
         let installed = installed_client_origin().unwrap_or_default();
@@ -284,7 +289,7 @@ fn main() {
     tauri::Builder::default()
         .setup(|app| {
             WebviewWindowBuilder::new(app, CONNECTION, WebviewUrl::App("index.html".into()))
-                .title("NusaRiksa")
+                .title("NusaRiksa — Memulai")
                 .inner_size(620.0, 500.0)
                 .min_inner_size(480.0, 420.0)
                 .devtools(false)
