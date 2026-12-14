@@ -45,7 +45,11 @@ if ((Test-Path -LiteralPath $AppRoot) -or (Test-Path -LiteralPath $DataRoot) -or
     (Get-Service $DbService,$AppService -ErrorAction SilentlyContinue) -or
     (Get-NetFirewallRule -Name 'NusaRiksa-LAN-HTTPS' -ErrorAction SilentlyContinue)) { throw 'Host is not disposable.' }
 Invoke-Setup '/MODE=invalid' $false
-Invoke-Setup '/MODE=client' $true
+Invoke-Setup '/MODE=client' $false
+Invoke-Setup '/MODE=client /SERVERURL=http://server.example.test' $false
+Invoke-Setup '/MODE=client /SERVERURL=https://user@server.example.test' $false
+Invoke-Setup '/MODE=client /SERVERURL=https://server.example.test:8443' $true
+if ((Get-Content -LiteralPath (Join-Path $AppRoot 'client-origin.txt') -Raw) -cne 'https://server.example.test:8443') { throw 'Client origin default missing or changed.' }
 Assert-Mode 'client'
 Assert-NoServer
 if (-not (Test-Path -LiteralPath (Join-Path $AppRoot 'NusaRiksa.exe') -PathType Leaf)) { throw 'Client desktop missing.' }
@@ -56,7 +60,7 @@ Assert-Mode 'client'
 Assert-NoServer
 Invoke-Uninstall
 Assert-NoServer
-Write-Output 'PASS: client components, mode collision and uninstall.'
+Write-Output 'PASS: client address validation, persistent HTTPS installation default, mode collision and uninstall.'
 # Synthetic orphan path matching uninstall after a failed provisioning attempt.
 # Test on hosted disposable runner only; preserve the fixture byte for byte.
 if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Hosted orphan fixture required.' }
@@ -69,7 +73,7 @@ $parent = Split-Path -Parent $DataRoot
 $priorOrphans = @(Get-ChildItem -LiteralPath $parent -Directory -Filter 'NusaRiksa-arsip-*' | Select-Object -ExpandProperty Name)
 Invoke-Setup '/MODE=client' $false
 if ((Get-FileHash -LiteralPath $fixture).Hash -ne $fixtureHash) { throw 'Blocked setup changed orphan.' }
-Invoke-Setup '/MODE=client /ARCHIVEOLDDATA' $true
+Invoke-Setup '/MODE=client /ARCHIVEOLDDATA /SERVERURL=https://server.example.test:8443' $true
 Assert-Mode 'client'
 Assert-NoServer
 $orphans = @(Get-ChildItem -LiteralPath $parent -Directory -Filter 'NusaRiksa-arsip-*' | Where-Object Name -notin $priorOrphans)
