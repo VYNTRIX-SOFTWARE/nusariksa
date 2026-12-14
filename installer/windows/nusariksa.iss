@@ -80,6 +80,7 @@ Source: "{#StageDir}\application\TRADEMARKS.md"; DestDir: "{app}"; Flags: ignore
 Source: "{#StageDir}\mode-standalone.txt"; DestDir: "{app}"; DestName: "installation-mode.txt"; Flags: ignoreversion; Check: IsStandalone
 Source: "{#StageDir}\mode-server.txt"; DestDir: "{app}"; DestName: "installation-mode.txt"; Flags: ignoreversion; Check: IsServer
 Source: "{#StageDir}\mode-client.txt"; DestDir: "{app}"; DestName: "installation-mode.txt"; Flags: ignoreversion; Check: IsClient
+Source: "{tmp}\client-origin.txt"; DestDir: "{app}"; Flags: external ignoreversion; Check: IsClient
 Source: "{#StageDir}\runtime\*"; DestDir: "{app}\runtime"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: HasServer
 Source: "{#StageDir}\postgresql\*"; DestDir: "{app}\postgresql"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: HasServer
 Source: "{#StageDir}\application\*"; DestDir: "{app}\application"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: HasServer
@@ -99,6 +100,8 @@ var
   ProvisionFailed: Boolean;
   ModePage, ServerDesktopPage: TInputOptionWizardPage;
   InitialMode: Integer;
+  ClientAddressPage: TInputQueryWizardPage;
+  InitialClientAddress: String;
   InitialServerDesktop: Boolean;
   ReattachRequested, RepairRequested, RepairPrepared, ArchiveRequested, ArchivePrepared: Boolean;
 
@@ -181,6 +184,7 @@ begin
   Result := False;
   InitialMode := 0;
   InitialServerDesktop := False;
+  InitialClientAddress := '';
   SeenMode := False;
   ReattachRequested := False;
   RepairRequested := False;
@@ -202,6 +206,11 @@ begin
         Log('Invalid installation mode.');
         exit;
       end;
+    end;
+    if Pos('/serverurl=', Arg) = 1 then begin
+      if InitialClientAddress <> '' then exit;
+      InitialClientAddress := Copy(ParamStr(I), 12, Length(ParamStr(I)));
+      if InitialClientAddress = '' then exit;
     end;
     if Arg = '/serverdesktop' then InitialServerDesktop := True;
     if Arg = '/archiveolddata' then begin
@@ -269,12 +278,57 @@ begin
   ServerDesktopPage.Add('Sertakan aplikasi desktop');
   if InitialServerDesktop then ServerDesktopPage.SelectedValueIndex := 1
   else ServerDesktopPage.SelectedValueIndex := 0;
+  ClientAddressPage := CreateInputQueryPage(ServerDesktopPage.ID, 'Alamat server NusaRiksa',
+    'Hubungkan komputer ini ke server lembaga.',
+    'Masukkan alamat HTTPS yang diberikan administrator TI. Alamat disimpan saat instalasi; aplikasi akan terhubung otomatis saat dibuka.');
+  ClientAddressPage.Add('Alamat HTTPS server:', False);
+  ClientAddressPage.Values[0] := InitialClientAddress;
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
-  Result := ((PageID = ServerDesktopPage.ID) and not IsServer()) or
+  Result := ((PageID = ClientAddressPage.ID) and not IsClient()) or
+    ((PageID = ServerDesktopPage.ID) and not IsServer()) or
     (RepairRequested and ((PageID = ModePage.ID) or (PageID = ServerDesktopPage.ID)));
+end;
+
+function ValidClientAddress(Raw: String): Boolean;
+var Host, PortText: String; I, Colon, PortNumber: Integer; C: Char;
+begin
+  Result := False;
+  Raw := Trim(Raw);
+  if (Length(Raw) < 9) or (Length(Raw) > 512) or (Lowercase(Copy(Raw, 1, 8)) <> 'https://') then exit;
+  Host := Copy(Raw, 9, Length(Raw));
+  if Copy(Host, Length(Host), 1) = '/' then Delete(Host, Length(Host), 1);
+  Colon := Pos(':', Host);
+  if Colon > 0 then begin
+    PortText := Copy(Host, Colon + 1, Length(Host));
+    if PortText = '' then exit;
+    for I := 1 to Length(PortText) do
+      if (PortText[I] < '0') or (PortText[I] > '9') then exit;
+    PortNumber := StrToIntDef(PortText, 0);
+    if (PortNumber < 1) or (PortNumber > 65535) then exit;
+    Host := Copy(Host, 1, Colon - 1);
+  end;
+  if Host = '' then exit;
+  for I := 1 to Length(Host) do begin
+    C := Host[I];
+    if not (((C >= 'a') and (C <= 'z')) or ((C >= 'A') and (C <= 'Z')) or
+      ((C >= '0') and (C <= '9')) or (C = '-') or (C = '.')) then exit;
+  end;
+  Host := Lowercase(Host);
+  if (Host[1] = '.') or (Host[Length(Host)] = '.') or (Pos('..', Host) > 0) or
+    (Host = 'localhost') or (Copy(Host, Length(Host)-9, 10) = '.localhost') then exit;
+  Result := True;
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
+  Result := True;
+  if (CurPageID = ClientAddressPage.ID) and not ValidClientAddress(ClientAddressPage.Values[0]) then begin
+    Result := False;
+    SuppressibleMsgBox('Masukkan alamat HTTPS server yang valid, tanpa path atau kredensial. Contoh: https://server.lembaga.id:8443', mbError, MB_OK, IDOK);
+  end;
 end;
 
 function RuntimeAvailable(): Boolean;
@@ -343,6 +397,16 @@ function PrepareLocalPrerequisites(): String;
 var Installer: String; ExitCode: Integer;
 begin
   Result := '';
+  if IsClient() then begin
+    if not ValidClientAddress(ClientAddressPage.Values[0]) then begin
+      Result := 'Alamat HTTPS server wajib diisi untuk instalasi Client.';
+      exit;
+    end;
+    if not SaveStringToFile(ExpandConstant('{tmp}\client-origin.txt'), AnsiString(Trim(ClientAddressPage.Values[0])), False) then begin
+      Result := 'Alamat server tidak dapat disimpan.';
+      exit;
+    end;
+  end;
   if ReattachRequested and ((ModePage.SelectedValueIndex <> InitialMode) or IsClient()) then begin
     Result := 'Mode pemasangan ulang harus sama dengan mode data yang dipertahankan.';
     exit;
