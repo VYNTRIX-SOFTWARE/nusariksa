@@ -29,12 +29,23 @@ SetupIconFile=..\..\desktop\icons\icon.ico
 CloseApplications=no
 RestartApplications=no
 [Messages]
+ClickNext=Klik Lanjut untuk melanjutkan, atau Batal untuk keluar dari instalasi.
 WelcomeLabel1=Pembaruan NusaRiksa
 WelcomeLabel2=Tutup aplikasi NusaRiksa dan Manager. Paket evaluasi ini hanya memperbarui instalasi lokal dengan runtime dan skema database kompatibel. Backup lokal dibuat sebelum penggantian program. Jangan gunakan pada data produksi.
 ButtonNext=&Lanjut >
 ButtonInstall=&Perbarui
 ButtonCancel=Batal
 ButtonFinish=&Selesai
+SetupAppTitle=Pembaruan
+SetupWindowTitle=Pembaruan - %1
+WizardPreparing=Menyiapkan Pembaruan
+PreparingDesc=Sedang menyiapkan pembaruan [name].
+WizardInstalling=Memperbarui Aplikasi
+InstallingLabel=Mohon tunggu selama [name] diperbarui.
+FinishedHeadingLabel=Pembaruan NusaRiksa Selesai
+FinishedLabelNoIcons=NusaRiksa telah diperbarui.
+FinishedLabel=NusaRiksa telah diperbarui.
+ClickFinish=Klik Selesai untuk menutup program pembaruan.
 [Files]
 Source: "{#Payload}"; DestName: "upgrade-payload.zip"; Flags: dontcopy
 Source: "update.ps1"; Flags: dontcopy
