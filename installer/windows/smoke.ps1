@@ -8,6 +8,11 @@ try {
     $p = Start-Process -FilePath $exe -ArgumentList ('/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG="' + $setupLog + '"') -Wait -PassThru
     Write-Output "Setup exit code: $($p.ExitCode)"
     if ($p.ExitCode -ne 0) { throw 'Installer exit code indicates failure.' }
+    $stageLog = Get-Content -LiteralPath $setupLog -Raw
+    foreach ($marker in @('NR_PROGRESS:initdb','NR_PROGRESS:provision-database','NR_PROGRESS:application-readiness','NR_PROGRESS:complete')) {
+        if (-not $stageLog.Contains($marker)) { throw ('Missing installer progress marker: ' + $marker) }
+    }
+    Write-Output 'PASS: actual setup receives provisioning progress events.'
     Read-InstalledPorts
     $journal = Join-Path $DataRoot 'installation-status.txt'
     if (-not (Test-Path -LiteralPath $journal) -or (Get-Content -LiteralPath $journal -Tail 1) -ne 'complete') { throw 'Provisioning did not complete.' }
