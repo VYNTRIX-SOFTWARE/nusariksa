@@ -35,7 +35,7 @@ async function openServer(value, automatic = false) {
   } finally {
     connecting = false;
     connect.disabled = false;
-    local.disabled = clientOnly;
+    local.disabled = clientOnly || !localOrigin;
     address.disabled = false;
   }
 }
