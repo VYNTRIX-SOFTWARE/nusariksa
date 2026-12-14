@@ -42,7 +42,7 @@ $ui = @{ Step=1; Busy=''; Task=$null; Clock=$null; Confirmed=$null; Complete=$fa
 function Color([string]$Hex) { return [Drawing.ColorTranslator]::FromHtml($Hex) }
 function Label($Parent,[string]$Text,[int]$X,[int]$Y,[int]$W,[int]$H,[int]$Size=10,[string]$Ink='#334155',[switch]$Bold) {
     $c = New-Object Windows.Forms.Label
-    $c.Text=$Text; $c.Location=New-Object Drawing.Point($X,$Y); $c.Size=New-Object Drawing.Size($W,$H)
+    $c.Text=$Text; $c.UseMnemonic=$false; $c.Location=New-Object Drawing.Point($X,$Y); $c.Size=New-Object Drawing.Size($W,$H)
     $style = if ($Bold) { [Drawing.FontStyle]::Bold } else { [Drawing.FontStyle]::Regular }
     $c.Font=New-Object Drawing.Font('Segoe UI',$Size,$style)
     $c.ForeColor=Color $Ink
@@ -323,6 +323,7 @@ try {
                     $activationHint.Text='Konfirmasi izin pembuatan akun. Kode sekali pakai dikelola secara lokal.'
                     Feedback ''
                     UpdateControls
+                    if ($ui.Step -eq 1) { [void]$institution.Focus() }
                 } elseif ($ui.Clock.Elapsed.TotalSeconds -ge 15) { throw 'Activation timeout.' }
             } catch {
                 $ui.Busy=''; $ui.Task=$null; $session.State=$null
@@ -352,7 +353,7 @@ try {
     })
     UpdateControls
     $timer.Start()
-    $form.Add_Shown({ [void]$institution.Focus() })
+    $form.Add_Shown({ OpenActivation; if (-not $ui.Busy) { [void]$institution.Focus() } })
     [void]$form.ShowDialog()
     if ($ui.Failed) { exit 1 }
 } catch {
