@@ -147,6 +147,7 @@ function Resolve-InterruptedUpdate {
         # No services or live components have been changed.
     } elseif ($state -ceq 'maintenance' -or $state -ceq 'swapping' -or $state -ceq 'rolling-back') {
         Assert-ClosedDesktop
+        [Console]::WriteLine('NR_PROGRESS:update-rollback')
         Set-UpdateState 'rolling-back'
         Stop-UpdateServices
         $previous = Join-Path $pending 'previous'
@@ -172,11 +173,13 @@ function Resolve-InterruptedUpdate {
         Assert-DatabaseCompatibility $AppRoot
         Complete-UpdateServices
     } else { throw 'Unknown update recovery state.' }
+    [Console]::WriteLine('NR_PROGRESS:update-finalize')
     # Keep the previous or failed binaries for administrator review.
     $archive = $AppRoot + '-update-history-' + [Guid]::NewGuid().ToString('N')
     [IO.Directory]::Move($pending,$archive)
 }
 try {
+    [Console]::WriteLine('NR_PROGRESS:update-preflight')
     foreach ($path in @($AppRoot,$DataRoot,$admin,$config,$Node)) { Assert-NotLink $path }
     Assert-AdminDirectory $admin
     $mode = Get-Content -LiteralPath (Join-Path $AppRoot 'installation-mode.txt') -Raw
@@ -225,24 +228,30 @@ try {
     [void][IO.Directory]::CreateDirectory($candidate)
     [void][IO.Directory]::CreateDirectory($previous)
     try {
+        [Console]::WriteLine('NR_PROGRESS:update-extract')
         Expand-VerifiedPayload $candidate
         foreach ($name in $components) { Assert-NotLink (Join-Path $AppRoot $name); Assert-NotLink (Join-Path $candidate $name) }
+        [Console]::WriteLine('NR_PROGRESS:update-compatibility')
         # Use the same tested compatibility policy as the Linux unit tests.
         $check = "import {pathToFileURL} from 'node:url'; import {join} from 'node:path'; const [old,next]=process.argv.slice(1); const {inspectUpgradeCompatibility}=await import(pathToFileURL(join(next,'application','scripts','windows-upgrade-policy.js'))); await inspectUpgradeCompatibility(old,next);"
         & $Node '--input-type=module' '-e' $check $AppRoot $candidate
         if ($LASTEXITCODE -ne 0) { throw 'Incompatible update.' }
         Assert-DatabaseCompatibility $candidate
         Set-UpdateState 'maintenance'
+        [Console]::WriteLine('NR_PROGRESS:update-stop')
         Stop-UpdateServices
+        [Console]::WriteLine('NR_PROGRESS:update-backup')
         $backup = Backup-ColdData
         Write-PrivateText (Join-Path $pending 'backup-id.txt') ([IO.Path]::GetFileName($backup))
         Set-UpdateState 'swapping'
+        [Console]::WriteLine('NR_PROGRESS:update-swap')
         foreach ($name in $components) {
             Move-Component (Join-Path $AppRoot $name) (Join-Path $previous $name)
             Move-Component (Join-Path $candidate $name) (Join-Path $AppRoot $name)
         }
         if ($TestInterruptAfterSwap) { exit 22 }
         if ($TestFailAfterSwap) { throw 'Synthetic failure after replacement.' }
+        [Console]::WriteLine('NR_PROGRESS:update-verify')
         Start-UpdateServices
         Assert-DatabaseCompatibility $AppRoot
         Set-UpdateState 'committed'
