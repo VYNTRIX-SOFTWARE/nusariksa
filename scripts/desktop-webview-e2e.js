@@ -100,33 +100,33 @@ async function connect(browser,address){
   await browser.cdp.until("document.readyState === 'complete'",'workspace loaded');
   return browser.cdp;
 }
-async function closeWorkspace(browser,address){
+async function closeWorkspace(browser){
   // Send a native WM_CLOSE to the visible window, not an injected native IPC command.
   const ok=windows('powershell.exe',['-NoProfile','-NonInteractive','-Command',
     '(Get-Process -Id '+browser.child.pid+').CloseMainWindow()']);
   assert.match(ok,/^True$/i);
-  await browser.waitFor(async()=>{
-    const res=await fetch('http://127.0.0.1:'+browser.port+'/json/list',{signal:AbortSignal.timeout(2000)});
-    const pages=await res.json();
-    return !pages.some(t=>t.type==='page'&&t.url.startsWith(address+'/'));
-  },'workspace closed',15000);
-  browser.config=await attach(browser,t=>t.url.startsWith(CONFIG+'/'));
-  await browser.config.until("!document.getElementById('connect').disabled",'connection window restored');
+  await browser.waitFor(()=>browser.child.exitCode!==null,'desktop exits on workspace close',15000);
+  assert.equal(browser.child.exitCode,0,'closing the app must exit normally');
 }
 export async function launchDesktop(base,options){
   assert.equal(base,LOCAL);
-  const browser=await launch(options);
+  let browser=await launch(options);
   try{
+    assert.equal(await browser.config.evaluate("document.getElementById('connection-details').hidden"),false);
+    assert.match(await browser.config.evaluate("document.getElementById('status').textContent"),/belum siap/);
     await expectFailure(browser,'http://192.0.2.1:3000','HTTPS');
     await expectFailure(browser,base,'belum siap');
     options.enableReady();
     await connect(browser,base);
     await browser.cdp.until("document.getElementById('login-screen') && !document.getElementById('login-screen').hidden",'real login page');
-    await closeWorkspace(browser,base);
-    await connect(browser,base);
-    await browser.cdp.until("document.getElementById('login-screen') && !document.getElementById('login-screen').hidden",'login after reconnect');
+    await closeWorkspace(browser);
+    await stopDesktop(browser);
+    browser=await launch(options);
+    browser.cdp=await attach(browser,t=>{try{return new URL(t.url).origin===base;}catch{return false;}});
+    await browser.cdp.until("document.getElementById('login-screen') && !document.getElementById('login-screen').hidden",'automatic login page on relaunch');
+    assert.equal(await browser.config.evaluate("document.getElementById('connection-details').hidden"),true);
     assert.equal(await browser.config.evaluate("window.__TAURI__.core.invoke('saved_origin')"),base);
-    console.log('WebView2 PASS: local connection, not-ready rejection, reconnect and saved origin.');
+    console.log('WebView2 PASS: automatic startup, not-ready fallback, saved origin and clean desktop exit.');
     return browser;
   }catch(error){await stopDesktop(browser);throw error;}
 }
