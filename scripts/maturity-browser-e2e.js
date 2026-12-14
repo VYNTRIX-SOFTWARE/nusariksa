@@ -1668,7 +1668,11 @@ async function main(){
     });
     server.listen(port,'127.0.0.1');await once(server,'listening');
     await runBrowser(origin,client,fixture,desktop?{exe:desktop,enableReady:()=>{fixtureReady=true;}}:undefined);
-    if(desktop)await checkDesktopTls({exe:desktop,Cdp,waitFor,delay,openPort},phase);
+    if(desktop){
+      // Exercise manual endpoint recovery only while the normal local target is unavailable.
+      fixtureReady=false;
+      await checkDesktopTls({exe:desktop,Cdp,waitFor,delay,openPort},phase);
+    }
   }finally{
     if(server){server.close();await once(server,'close');}
     if(client){await client.query('ROLLBACK').catch(()=>{});client.release();}
