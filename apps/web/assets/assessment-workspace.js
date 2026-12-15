@@ -56,7 +56,7 @@ export function createWorkspace({
   const evidence=createEvidenceUI({api,getPermissions,onAuthFailure});
   const createPicker=createControlPicker({
     root:$('assessment-create-control-list'),count:$('assessment-create-control-count'),
-    search:$('assessment-create-control-search'),
+    search:$('assessment-create-control-search'),empty:$('assessment-create-control-empty'),
     selectAll:$('assessment-create-select-all'),clearAll:$('assessment-create-clear-all'),
   });
   const workspacePicker=createControlPicker({
