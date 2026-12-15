@@ -970,6 +970,32 @@ async function runBrowser(base,db,fixture,desktopOptions){
       "!document.getElementById('assessment-create-submit').disabled",
       '26 referenced controls available for explicit assessment selection');
     assert.equal(await evalJs("document.getElementById('assessment-create-control-count').textContent.includes('26 dari 26')"),true);
+    const scopeLayout=await evalJs(`(()=>{
+      const dialog=document.getElementById('assessment-create-dialog').getBoundingClientRect();
+      const list=document.getElementById('assessment-create-control-list').getBoundingClientRect();
+      const rows=[...document.querySelectorAll('#assessment-create-control-list .assessment-control-choice')];
+      const cb=rows[0].querySelector('input').getBoundingClientRect();
+      const heading=rows[0].querySelector('strong').getBoundingClientRect();
+      const footer=document.getElementById('assessment-create-submit').getBoundingClientRect();
+      const body=document.querySelector('.assessment-create-body').getBoundingClientRect();
+      return {
+        wide:innerWidth<900||dialog.width>=Math.min(860,innerWidth-40),
+        checkboxFits:cb.width>=14&&cb.width<=24,
+        titleFits:heading.width>100&&heading.left>=cb.right&&heading.right<=list.right+1,
+        rowsVisible:rows.filter(r=>{const b=r.getBoundingClientRect();return b.top>=Math.max(list.top,body.top)-1&&b.bottom<=Math.min(list.bottom,body.bottom)+1}).length,
+        footerVisible:footer.top>=dialog.top&&footer.bottom<=dialog.bottom+1&&footer.bottom<=innerHeight
+      };
+    })()`);
+    assert.equal(scopeLayout.wide,true,'assessment modal must use available desktop width');
+    assert.equal(scopeLayout.checkboxFits,true,'checkbox must not consume full row width');
+    assert.equal(scopeLayout.titleFits,true,'control title must fit beside checkbox');
+    assert.ok(scopeLayout.rowsVisible>=2,'multiple controls must be visible at desktop size');
+    assert.equal(scopeLayout.footerVisible,true,'submit must remain visible');
+    await evalJs("document.getElementById('assessment-create-control-search').value='no-match-uat-xyz';document.getElementById('assessment-create-control-search').dispatchEvent(new Event('input'))");
+    assert.equal(await evalJs("!document.getElementById('assessment-create-control-empty').hidden && document.getElementById('assessment-create-select-all').disabled && document.getElementById('assessment-create-control-count').textContent.includes('26 dari 26')"),true);
+    await evalJs("document.getElementById('assessment-create-control-search').value='';document.getElementById('assessment-create-control-search').dispatchEvent(new Event('input'))");
+    assert.equal(await evalJs("document.getElementById('assessment-create-control-empty').hidden && !document.getElementById('assessment-create-select-all').disabled"),true);
+    console.log('PASS: assessment modal width, visible control titles, fixed checkbox sizing, persistent footer and filtered selection.');
     await evalJs("[...document.querySelectorAll('#assessment-create-control-list input[type=checkbox]')]"+
       ".slice(2).forEach(cb=>{cb.checked=false;cb.dispatchEvent(new Event('change',{bubbles:true}));})");
     assert.equal(await evalJs("document.getElementById('assessment-create-control-count').textContent.includes('2 dari 26')"),true);
