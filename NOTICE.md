@@ -19,3 +19,7 @@ Penyebutan VYNTRIX sebagai pemrakarsa tidak otomatis berarti VYNTRIX adalah peme
 Penggunaan nama proyek secara faktual untuk menjelaskan asal kode, menyebut dependensi, membahas kompatibilitas, atau mematuhi kewajiban atribusi tetap diperbolehkan menurut ketentuan yang berlaku. Pengubahan identitas visual atau nama suatu *fork* tidak menghapus kewajiban mempertahankan pemberitahuan hak cipta dan lisensi yang diwajibkan AGPL.
 
 Dokumen ini merupakan informasi mengenai proyek, **bukan lisensi tambahan** atau larangan komersialisasi di luar AGPL-3.0.
+
+## Komponen QR lokal
+
+`apps/web/assets/qrcode-generator.js` memuat QR Code Generator for JavaScript (Kazuhiko Arase), MIT, dari https://github.com/kazuhikoarase/qrcode-generator (`js/dist/qrcode.mjs`, Git blob `444522524987df3a4e37c2a5150dc5c8a052bd44`). Teks lisensi MIT dipertahankan di dalam berkas vendor. NusaRiksa menggunakan encoder lokal untuk aktivasi TOTP, tanpa CDN atau layanan QR eksternal.
