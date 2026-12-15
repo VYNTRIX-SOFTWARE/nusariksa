@@ -970,6 +970,7 @@ async function runBrowser(base,db,fixture,desktopOptions){
       "!document.getElementById('assessment-create-submit').disabled",
       '26 referenced controls available for explicit assessment selection');
     assert.equal(await evalJs("document.getElementById('assessment-create-control-count').textContent.includes('26 dari 26')"),true);
+    await c.command('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
     const scopeLayout=await evalJs(`(()=>{
       const dialog=document.getElementById('assessment-create-dialog').getBoundingClientRect();
       const list=document.getElementById('assessment-create-control-list').getBoundingClientRect();
@@ -995,7 +996,24 @@ async function runBrowser(base,db,fixture,desktopOptions){
     assert.equal(await evalJs("!document.getElementById('assessment-create-control-empty').hidden && document.getElementById('assessment-create-select-all').disabled && document.getElementById('assessment-create-control-count').textContent.includes('26 dari 26')"),true);
     await evalJs("document.getElementById('assessment-create-control-search').value='';document.getElementById('assessment-create-control-search').dispatchEvent(new Event('input'))");
     assert.equal(await evalJs("document.getElementById('assessment-create-control-empty').hidden && !document.getElementById('assessment-create-select-all').disabled"),true);
-    console.log('PASS: assessment modal width, visible control titles, fixed checkbox sizing, persistent footer and filtered selection.');
+    await c.command('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+    const mobileScope=await evalJs(`(()=>{
+      const dialog=document.getElementById('assessment-create-dialog');
+      const body=dialog.querySelector('.assessment-create-body');
+      const list=document.getElementById('assessment-create-control-list');
+      list.scrollIntoView({block:'start'});
+      const d=dialog.getBoundingClientRect(),l=list.getBoundingClientRect();
+      const footer=document.getElementById('assessment-create-submit').getBoundingClientRect();
+      const row=list.querySelector('.assessment-control-choice');
+      const cb=row.querySelector('input').getBoundingClientRect(),title=row.querySelector('strong').getBoundingClientRect();
+      return {fits:d.width<=innerWidth&&l.width<=d.width,
+        titleFits:title.width>80&&title.left>=cb.right&&title.right<=l.right+1,
+        footerVisible:footer.bottom<=d.bottom+1&&footer.bottom<=innerHeight,
+        scrollable:body.scrollHeight>=body.clientHeight};
+    })()`);
+    assert.deepEqual(mobileScope,{fits:true,titleFits:true,footerVisible:true,scrollable:true});
+    await c.command('Emulation.clearDeviceMetricsOverride');
+    console.log('PASS: assessment modal desktop/mobile width, visible control titles, fixed checkbox sizing, persistent footer and filtered selection.');
     await evalJs("[...document.querySelectorAll('#assessment-create-control-list input[type=checkbox]')]"+
       ".slice(2).forEach(cb=>{cb.checked=false;cb.dispatchEvent(new Event('change',{bubbles:true}));})");
     assert.equal(await evalJs("document.getElementById('assessment-create-control-count').textContent.includes('2 dari 26')"),true);
