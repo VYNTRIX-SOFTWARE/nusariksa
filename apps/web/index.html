@@ -2116,11 +2116,14 @@
     <div id="detail-body" class="detail-body"><p>Memuat detail…</p></div>
   </dialog>
 
-  <dialog id="assessment-create-dialog" class="create-dialog" aria-labelledby="assessment-create-title">
-    <div class="dialog-header"><div><p class="eyebrow">ASESMEN TI</p><h2 id="assessment-create-title">Buat asesmen baru</h2></div>
+  <dialog id="assessment-create-dialog" class="create-dialog assessment-create-dialog" aria-labelledby="assessment-create-title">
+    <div class="dialog-header"><div><p class="eyebrow">ASESMEN TI</p><h2 id="assessment-create-title">Buat asesmen baru</h2><p class="assessment-create-subtitle">Tentukan periode dan cakupan kontrol yang akan dinilai.</p></div>
       <button id="assessment-create-close" type="button" class="icon-button" aria-label="Tutup form"><svg class="icon"><use href="#i-close"></use></svg></button>
     </div>
     <form id="assessment-create-form" class="create-assessment-form">
+      <div class="assessment-create-body">
+      <section class="assessment-create-basics" aria-labelledby="assessment-create-basics-title">
+      <h3 id="assessment-create-basics-title">Informasi asesmen</h3>
       <label for="assessment-create-name">Judul asesmen</label>
       <input id="assessment-create-name" minlength="3" maxlength="200" required placeholder="Contoh: Asesmen TI Semester I">
       <div class="workspace-date-grid">
@@ -2132,6 +2135,8 @@
         <span><strong>Gunakan katalog TI bawaan dan langsung mulai</strong>
           <small>Pilih dari kontrol TI yang saat ini tersedia dengan rujukan POJK 34/2025. Daftar yang dicentang akan menjadi cakupan asesmen.</small></span>
       </label>
+      <p id="assessment-quick-start-hint" class="workspace-help">Asesmen langsung berstatus Dikerjakan. Katalog bawaan v1 terkunci demi jejak audit; klik Buat &amp; mulai asesmen TI untuk mengonfirmasi.</p>
+      </section>
       <fieldset id="assessment-create-picker" class="assessment-control-picker">
         <legend>Pilih kontrol yang akan dinilai</legend>
         <p class="workspace-help">Centang kontrol yang diperlukan. Kontrol yang tidak dipilih tidak masuk perhitungan kelengkapan atau laporan asesmen ini. Daftar dikunci saat asesmen dimulai.</p>
@@ -2139,13 +2144,14 @@
         <input id="assessment-create-control-search" type="search" placeholder="Contoh: akses, risiko, pencadangan">
         <div class="assessment-control-picker-tools">
           <span id="assessment-create-control-count" role="status" aria-live="polite">Memuat katalog…</span>
-          <button id="assessment-create-select-all" class="button button-outline" type="button">Centang yang terlihat</button>
-          <button id="assessment-create-clear-all" class="button button-outline" type="button">Kosongkan yang terlihat</button>
+          <div class="assessment-control-picker-actions"><button id="assessment-create-select-all" class="button button-outline" type="button">Centang yang terlihat</button>
+          <button id="assessment-create-clear-all" class="button button-outline" type="button">Kosongkan yang terlihat</button></div>
         </div>
-        <div id="assessment-create-control-list" class="assessment-control-picker-list" role="group" aria-label="Pilih kontrol asesmen"></div>
+        <div id="assessment-create-control-list" class="assessment-control-picker-list" role="group" aria-label="Pilih kontrol asesmen" tabindex="0"></div>
+        <p id="assessment-create-control-empty" class="assessment-control-empty" role="status" hidden>Tidak ada kontrol yang cocok dengan pencarian. Coba kata kunci lain.</p>
         <p id="assessment-create-control-status" class="workspace-help" role="status" aria-live="polite"></p>
       </fieldset>
-      <p id="assessment-quick-start-hint" class="workspace-help">Asesmen langsung berstatus Dikerjakan. Katalog bawaan v1 terkunci demi jejak audit; klik Simpan &amp; mulai untuk mengonfirmasi.</p>
+      </div>
       <p id="assessment-create-error" class="form-error" role="alert" hidden></p>
       <div class="create-actions"><button id="assessment-create-cancel" type="button" class="button button-outline">Batal</button>
         <button id="assessment-create-submit" type="submit" class="button button-primary workspace-primary">Buat &amp; mulai asesmen TI</button></div>
