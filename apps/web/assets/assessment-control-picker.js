@@ -38,7 +38,7 @@ function node(tag,cls='',value=''){
  * Render all available controls with independent selection state. Filtering is
  * only a view; it never removes hidden selections.
  */
-export function createControlPicker({root,count,search,selectAll,clearAll}){
+export function createControlPicker({root,count,search,selectAll,clearAll,empty=null}){
   let available=[],initialized=false;
   function selectedIds(){
     return Array.from(root.querySelectorAll('input[type=checkbox]:checked'),
@@ -51,10 +51,15 @@ export function createControlPicker({root,count,search,selectAll,clearAll}){
   }
   function filter(){
     const query=search.value.trim().toLocaleLowerCase('id-ID');
+    let visible=0;
     for(const row of root.querySelectorAll('[data-control-picker-item]')){
       const match=!query||row.dataset.searchText.includes(query);
       row.hidden=!match;
+      if(match)visible++;
     }
+    if(empty){empty.hidden=!initialized||visible>0;root.hidden=initialized&&visible===0;}
+    selectAll.disabled=visible===0;
+    clearAll.disabled=visible===0;
   }
   function load(items){
     if(!Array.isArray(items)||items.length<1||items.length>200)
@@ -96,7 +101,7 @@ export function createControlPicker({root,count,search,selectAll,clearAll}){
     }
     sync();
   });
-  function reset(){available=[];initialized=false;root.replaceChildren();search.value='';sync();}
+  function reset(){available=[];initialized=false;root.replaceChildren();search.value='';sync();filter();}
   reset();
   return {load,reset,ready:()=>initialized,selectedIds:()=>validateSelection(available,selectedIds()),
     count:()=>selectedIds().length};
