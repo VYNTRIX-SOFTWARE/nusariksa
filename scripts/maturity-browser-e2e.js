@@ -1522,6 +1522,10 @@ async function runBrowser(base,db,fixture,desktopOptions){
     await evalJs("document.getElementById('mfa-current-password').value='UpdatedViewerPass_2026';"+
       "document.getElementById('mfa-setup-form').requestSubmit()");
     await until("!document.getElementById('mfa-enroll-step').hidden",'TOTP enrollment secret');
+    await until("!document.getElementById('mfa-qr').hidden && document.getElementById('mfa-qr').width>100",'local authenticator QR visible');
+    assert.equal(await evalJs("document.getElementById('mfa-manual').open"),false);
+    const qrPixels=await evalJs("(()=>{const c=document.getElementById('mfa-qr'),p=c.getContext('2d').getImageData(0,0,c.width,c.height).data;return p[0]===255 && p.some((v,i)=>i%4===0 && v===0)})()");
+    assert.equal(qrPixels,true);
     const secret=await evalJs("document.getElementById('mfa-setup-secret').textContent");
     assert.match(secret,/^[A-Z2-7]{32}$/);
     const step=Math.floor(Date.now()/30000);
@@ -1532,7 +1536,10 @@ async function runBrowser(base,db,fixture,desktopOptions){
     const recovery=await evalJs("document.getElementById('mfa-recovery-codes').textContent");
     const codes=recovery.trim().split(/\s+/);
     assert.equal(codes.length,10);
-    await evalJs("document.getElementById('mfa-finish').click()");
+    assert.equal(await evalJs("document.getElementById('mfa-qr').hidden && document.getElementById('mfa-qr').width===1 && !document.getElementById('mfa-setup-secret').textContent && !document.getElementById('mfa-setup-uri').value"),true);
+    assert.equal(await evalJs("document.getElementById('mfa-finish').disabled"),true);
+    await evalJs("document.getElementById('mfa-recovery-ack').click();document.getElementById('mfa-finish').click()");
+    console.log('PASS: local QR enrollment, manual fallback collapsed, secret cleared, recovery acknowledgement.');
     await logout();
     await evalJs("document.getElementById('login-email').value='browser-viewer@example.test';"+
       "document.getElementById('login-password').value='UpdatedViewerPass_2026';"+
