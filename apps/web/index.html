@@ -2152,33 +2152,50 @@
     </form>
   </dialog>
 
-  <dialog id="mfa-dialog" class="create-dialog" aria-labelledby="mfa-title">
+  <dialog id="mfa-dialog" class="create-dialog mfa-dialog" aria-labelledby="mfa-title">
     <div class="dialog-header">
-      <div><p class="eyebrow">KEAMANAN AKUN</p><h2 id="mfa-title">Aktifkan authenticator (TOTP)</h2></div>
+      <div><p class="eyebrow">KEAMANAN AKUN</p><h2 id="mfa-title">Aktifkan autentikasi dua faktor</h2><p class="mfa-subtitle">Lindungi akun dengan kode dari aplikasi authenticator.</p></div>
       <button id="mfa-close" type="button" class="icon-button" aria-label="Tutup">×</button>
     </div>
-    <form id="mfa-setup-form" class="create-assessment-form">
-      <p class="workspace-help">Verifikasi password terlebih dahulu. Gunakan aplikasi authenticator yang mendukung TOTP.</p>
-      <label for="mfa-current-password">Password saat ini</label>
+    <ol class="mfa-steps" aria-label="Tahapan aktivasi MFA">
+      <li id="mfa-step-1" aria-current="step"><span>1</span> Verifikasi</li>
+      <li id="mfa-step-2"><span>2</span> Pindai QR</li>
+      <li id="mfa-step-3"><span>3</span> Pemulihan</li>
+    </ol>
+    <form id="mfa-setup-form" class="create-assessment-form mfa-body">
+      <h3>Verifikasi identitas Anda</h3>
+      <p class="mfa-help">Masukkan kata sandi saat ini untuk memulai pengaturan. Siapkan Google Authenticator, Microsoft Authenticator, atau aplikasi TOTP lainnya di ponsel.</p>
+      <label for="mfa-current-password">Kata sandi saat ini</label>
       <input id="mfa-current-password" type="password" autocomplete="current-password" required>
-      <button id="mfa-setup-submit" class="button button-primary" type="submit">Siapkan authenticator</button>
+      <button id="mfa-setup-submit" class="button button-primary" type="submit">Lanjutkan</button>
     </form>
-    <div id="mfa-enroll-step" hidden>
-      <p class="workspace-help">Tambahkan akun secara manual. Simpan kode ini di tempat aman; berlaku 10 menit.</p>
-      <p><strong>Secret TOTP:</strong> <code id="mfa-setup-secret"></code></p>
-      <p class="workspace-help">URI konfigurasi (bisa diimpor ke authenticator yang mendukung):</p>
-      <textarea id="mfa-setup-uri" rows="3" readonly aria-label="URI TOTP"></textarea>
-      <form id="mfa-confirm-form" class="create-assessment-form">
-        <label for="mfa-confirm-code">Kode 6 digit dari authenticator</label>
-        <input id="mfa-confirm-code" type="text" inputmode="numeric"
+    <div id="mfa-enroll-step" class="mfa-body" hidden>
+      <div class="mfa-section-heading"><h3>Tambahkan akun ke authenticator</h3><span id="mfa-expiry">Berlaku 10 menit</span></div>
+      <div class="mfa-scan-layout">
+        <div class="mfa-qr-frame" id="mfa-qr-frame"><canvas id="mfa-qr" aria-label="Kode QR aktivasi TOTP" role="img" hidden></canvas><p id="mfa-qr-unavailable" class="mfa-help" hidden>QR tidak tersedia. Gunakan pengaturan manual di bawah.</p></div>
+        <div class="mfa-scan-guide"><p>Buka aplikasi authenticator di ponsel Anda.</p><ol><li>Pilih tambah akun atau tombol <strong>+</strong>.</li><li>Pilih <strong>Pindai kode QR</strong>.</li><li>Pindai kode, lalu masukkan 6 digit yang muncul.</li></ol></div>
+      </div>
+      <details id="mfa-manual" class="mfa-manual">
+        <summary>Tidak bisa memindai? Masukkan kunci secara manual</summary>
+        <p class="mfa-help">Pilih akun berbasis waktu (TOTP) dan gunakan kunci berikut. Jangan bagikan kunci atau QR ini.</p>
+        <code id="mfa-setup-secret" class="mfa-secret"></code>
+        <label for="mfa-setup-uri">URI konfigurasi (opsional)</label>
+        <textarea id="mfa-setup-uri" rows="2" readonly aria-label="URI TOTP"></textarea>
+      </details>
+      <form id="mfa-confirm-form" class="create-assessment-form mfa-confirm">
+        <label for="mfa-confirm-code">Kode verifikasi 6 digit</label>
+        <input id="mfa-confirm-code" type="text" inputmode="numeric" placeholder="000000"
           autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
         <button id="mfa-confirm-submit" class="button button-primary" type="submit">Aktifkan MFA</button>
+        <button id="mfa-restart" class="button" type="button">Mulai ulang pengaturan</button>
       </form>
     </div>
-    <div id="mfa-recovery-step" hidden>
-      <p class="workspace-help"><strong>Simpan 10 recovery code ini sekarang.</strong> Kode hanya ditampilkan sekali dan masing-masing bisa digunakan sekali untuk login. Jangan bagikan.</p>
-      <pre id="mfa-recovery-codes" aria-label="Recovery codes"></pre>
-      <button id="mfa-finish" type="button" class="button button-primary">Sudah disimpan</button>
+    <div id="mfa-recovery-step" class="mfa-body" hidden>
+      <h3>MFA berhasil diaktifkan</h3>
+      <p class="mfa-help">Simpan 10 kode pemulihan di tempat aman. Kode hanya ditampilkan sekali dan masing-masing hanya dapat dipakai sekali apabila ponsel tidak tersedia.</p>
+      <pre id="mfa-recovery-codes" aria-label="Kode pemulihan"></pre>
+      <label class="mfa-ack"><input id="mfa-recovery-ack" type="checkbox"> Saya sudah menyimpan kode pemulihan.</label>
+      <button id="mfa-finish" type="button" class="button button-primary" disabled>Selesai</button>
     </div>
     <p id="mfa-error" class="form-error" role="alert" hidden></p>
   </dialog>
