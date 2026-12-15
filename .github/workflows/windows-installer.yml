@@ -7,16 +7,98 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: windows-installer-${{ github.ref }}
+  group: windows-pipeline-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref != 'refs/heads/main' }}
 permissions:
   contents: read
   actions: read
 jobs:
+  plan:
+    # Preserve the original explicit Windows gate for draft PRs.
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false || contains(github.event.pull_request.labels.*.name, 'windows-test') || contains(github.event.pull_request.labels.*.name, 'windows-full') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      mode: ${{ steps.route.outputs.mode }}
+      baseline_run: ${{ steps.route.outputs.baseline_run }}
+      baseline_artifact: ${{ steps.route.outputs.baseline_artifact }}
+      baseline_sha: ${{ steps.route.outputs.baseline_sha }}
+      baseline_digest: ${{ steps.route.outputs.baseline_digest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - name: Pilih jalur berdasarkan baseline full yang terverifikasi
+        id: route
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          FORCE_FULL: ${{ contains(github.event.pull_request.labels.*.name, 'windows-full') }}
+          REPO_ID: ${{ github.repository_id }}
+        run: |
+          python3 - <<'PY'
+          import datetime, json, os, re, subprocess
+          env = os.environ
+          def emit(**values):
+              with open(env['GITHUB_OUTPUT'], 'a', encoding='utf-8') as f:
+                  for k, v in values.items():
+                      f.write(f'{k}={v}\n')
+          def api(endpoint):
+              return json.loads(subprocess.check_output(['gh','api',endpoint],timeout=20))
+          def git(*args):
+              return subprocess.check_output(['git',*args],timeout=20)
+          def allowed(path):
+              return (path.startswith(('apps/web/','tests/','docs/')) or path in {
+                  'apps/api/src/web-assets.js','scripts/maturity-browser-e2e.js',
+                  'NOTICE.md','README.md','.github/workflows/windows-installer.yml',
+              })
+          if (env['EVENT_NAME'] != 'pull_request' or env['HEAD_REPO'] != env['GITHUB_REPOSITORY']
+              or env['HEAD_BRANCH'] != 'development' or env['FORCE_FULL'] == 'true'):
+              emit(mode='full'); print('Full build required by event or release request.'); raise SystemExit
+          try:
+              head = git('rev-parse','HEAD').decode().strip()
+              if head != env['HEAD_SHA']:
+                  raise ValueError('Unexpected checkout')
+              repo = env['GITHUB_REPOSITORY']
+              runs = api(f'repos/{repo}/actions/workflows/windows-installer.yml/runs?branch=development&status=success&per_page=30')['workflow_runs']
+              for run in runs:
+                  rid = run['id']
+                  artifacts = api(f'repos/{repo}/actions/runs/{rid}/artifacts?per_page=100')['artifacts']
+                  candidates = [a for a in artifacts if a['name']=='nusariksa-windows-evaluation' and not a['expired']]
+                  if len(candidates)!=1: continue
+                  a=candidates[0]; origin=a['workflow_run']; base=origin['head_sha']; digest=a.get('digest','')
+                  if (str(origin['head_repository_id'])!=env['REPO_ID'] or origin['head_branch']!='development'
+                      or origin['id']!=rid or not re.fullmatch('[a-f0-9]{40}',base)
+                      or not re.fullmatch('sha256:[a-f0-9]{64}',digest)):
+                      continue
+                  expiry=datetime.datetime.fromisoformat(a['expires_at'].replace('Z','+00:00'))
+                  if expiry-datetime.datetime.now(datetime.timezone.utc)<datetime.timedelta(hours=2): continue
+                  if subprocess.run(['git','merge-base','--is-ancestor',base,head],timeout=20).returncode!=0: continue
+                  changes=[p.decode('utf-8') for p in git('diff','--name-only','--no-renames','-z',base,head).split(b'\0') if p]
+                  if not all(allowed(p) for p in changes): continue
+                  jobs=api(f'repos/{repo}/actions/runs/{rid}/jobs?per_page=100')['jobs']
+                  if not all(any(j['name']==name and j['conclusion']=='success' for j in jobs)
+                             for name in ('evaluation','independent_inspection')): continue
+                  emit(mode='update',baseline_run=rid,baseline_artifact=a['id'],baseline_sha=base,baseline_digest=digest)
+                  print(f'Update-only route: verified full baseline run {rid}, commit {base}; {len(changes)} changed paths.')
+                  break
+              else:
+                  emit(mode='full'); print('No eligible compatible full baseline; full build selected.')
+          except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):
+              emit(mode='full'); print('Baseline selection could not be verified; full build selected.')
+          PY
+
   evaluation:
     # A draft without an explicit Windows request is not a failed build.
     # Ready-for-review and main always execute the entire evaluation.
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false || contains(github.event.pull_request.labels.*.name, 'windows-test') }}
+    needs: plan
+    if: ${{ needs.plan.outputs.mode == 'full' }}
     runs-on: windows-2025
     timeout-minutes: 75
     outputs:
@@ -132,7 +214,7 @@ jobs:
           if-no-files-found: error
           # The contents are already compressed; avoid compressing again.
           compression-level: 0
-          retention-days: ${{ github.ref == 'refs/heads/main' && 7 || 2 }}
+          retention-days: 7
       - name: Simpan updater yang telah diuji secara terpisah
         id: update_upload
         uses: actions/upload-artifact@v4
@@ -143,7 +225,7 @@ jobs:
             dist/update/SHA256SUMS.txt
           if-no-files-found: error
           compression-level: 0
-          retention-days: ${{ github.ref == 'refs/heads/main' && 7 || 2 }}
+          retention-days: 7
       - name: Verifikasi metadata artefak yang baru diunggah
         shell: pwsh
         env:
@@ -223,3 +305,175 @@ jobs:
           UPDATE_DIR: ${{ runner.temp }}/nusariksa-independent-update
           EXPECTED_UPDATE_SHA: ${{ needs.evaluation.outputs.update_sha }}
         run: .\installer\windows\verify-update-artifact.ps1 -Directory $env:UPDATE_DIR -ExpectedSha256 $env:EXPECTED_UPDATE_SHA
+
+
+  evaluation_update:
+    needs: plan
+    if: ${{ needs.plan.outputs.mode == 'update' }}
+    runs-on: windows-2025
+    timeout-minutes: 35
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      update_sha: ${{ steps.build.outputs.update_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - name: Unduh dan verifikasi baseline full sebelum menjalankan installer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_ARTIFACT: ${{ needs.plan.outputs.baseline_artifact }}
+          BASE_DIGEST: ${{ needs.plan.outputs.baseline_digest }}
+          BASE_SHA: ${{ needs.plan.outputs.baseline_sha }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          $ErrorActionPreference='Stop'
+          if ((git rev-parse HEAD) -cne $env:EXPECTED_HEAD -or $env:BASE_SHA -cnotmatch '^[a-f0-9]{40}$' -or $env:BASE_ARTIFACT -notmatch '^[0-9]+$' -or $env:BASE_DIGEST -cnotmatch '^sha256:[a-f0-9]{64}$') { throw 'Invalid baseline identity.' }
+          git merge-base --is-ancestor $env:BASE_SHA HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline is not an ancestor.' }
+          $baseline=Join-Path $env:RUNNER_TEMP 'nr-full-baseline'
+          $zip=Join-Path $env:RUNNER_TEMP 'nr-full-baseline.zip'
+          Invoke-WebRequest -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/$env:BASE_ARTIFACT/zip" -Headers @{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json'} -OutFile $zip -TimeoutSec 180
+          if (('sha256:'+(Get-FileHash -LiteralPath $zip).Hash.ToLowerInvariant()) -cne $env:BASE_DIGEST) { throw 'Baseline archive digest mismatch.' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $baseline
+          $baseWork=Join-Path $env:RUNNER_TEMP 'nr-base-source'
+          git worktree add --detach $baseWork $env:BASE_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline checkout failed.' }
+          try {
+            $tree=git -C $baseWork rev-parse 'HEAD^{tree}'
+            if ($LASTEXITCODE -ne 0) { throw 'Baseline tree read failed.' }
+            $setup=Join-Path $baseline 'NusaRiksa-Setup-x64-evaluation.exe'
+            $manifest=Join-Path $baseline 'SHA256SUMS.txt'
+            & (Join-Path $baseWork 'installer/windows/verify-artifact.ps1') -ArtifactDirectory $baseline -Independent -ExpectedHead $env:BASE_SHA -ExpectedTree $tree -ExpectedInstallerSha256 ((Get-FileHash -LiteralPath $setup).Hash.ToLowerInvariant()) -ExpectedManifestSha256 ((Get-FileHash -LiteralPath $manifest).Hash.ToLowerInvariant())
+          } finally {
+            git worktree remove --force $baseWork
+          }
+      - name: Pasang baseline dan bangun updater saja
+        id: build
+        shell: powershell
+        env:
+          BASE_SHA: ${{ needs.plan.outputs.baseline_sha }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          . .\installer\windows\common.ps1
+          Assert-Admin
+          if ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (Test-Path -LiteralPath $AppRoot) -or (Test-Path -LiteralPath $DataRoot) -or (Get-Service $AppService,$DbService -ErrorAction SilentlyContinue)) { throw 'Disposable clean host required.' }
+          $head=git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $head -cne $env:EXPECTED_HEAD) { throw 'Unexpected target HEAD.' }
+          $baseline=Join-Path $env:RUNNER_TEMP 'nr-full-baseline'
+          $setup=Join-Path $baseline 'NusaRiksa-Setup-x64-evaluation.exe'
+          $p=Start-Process -FilePath $setup -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /MODE=standalone' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw 'Baseline installation failed.' }
+          Read-InstalledPorts
+          Wait-Ready
+          & .\installer\windows\initial-setup-smoke.ps1
+          $stage=Join-Path $env:RUNNER_TEMP 'nr-update-stage'
+          $app=Join-Path $stage 'application'
+          New-Item -ItemType Directory -Path $app -Force | Out-Null
+          $archive=Join-Path $env:RUNNER_TEMP 'nr-update-source.zip'
+          git archive --format=zip "--output=$archive" HEAD apps database regulations scripts tools docs package.json package-lock.json README.md LICENSE LISENSI-PENGGUNA.txt NOTICE.md TRADEMARKS.md SECURITY.md CONTRIBUTING.md
+          if ($LASTEXITCODE -ne 0) { throw 'Target source archive failed.' }
+          Expand-Archive -LiteralPath $archive -DestinationPath $app
+          # All native components and dependency locks are unchanged by the route.
+          # Copy only installed program components, never ProgramData or user data.
+          Copy-Item -LiteralPath (Join-Path $Application 'node_modules') -Destination (Join-Path $app 'node_modules') -Recurse -Force
+          Copy-Item -LiteralPath (Join-Path $AppRoot 'tools') -Destination (Join-Path $stage 'tools') -Recurse -Force
+          foreach ($name in @('NusaRiksa.exe','NusaRiksaManager.exe')) {
+            Copy-Item -LiteralPath (Join-Path $AppRoot $name) -Destination (Join-Path $stage $name)
+          }
+          $out=Join-Path (Get-Location).Path 'dist'
+          $updateDir=Join-Path $out 'update'
+          $updateWork=Join-Path $out 'update-work'
+          New-Item -ItemType Directory -Path $updateDir,$updateWork -Force | Out-Null
+          $payload=Join-Path $updateWork 'upgrade-payload.zip'
+          & .\installer\windows\build-update-payload.ps1 -Stage $stage -Output $payload -SourceCommit $head -Icon (Join-Path (Get-Location).Path 'desktop\icons\icon.ico')
+          $payloadHash=(Get-FileHash -LiteralPath $payload).Hash.ToLowerInvariant()
+          $iscc=Get-Command ISCC.exe -ErrorAction SilentlyContinue
+          $compiler=if ($iscc) { $iscc.Source } else { Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Inno Setup 6\ISCC.exe' }
+          & $compiler "/DPayload=$payload" "/DPayloadSha256=$payloadHash" "/DOutputPath=$updateDir" (Join-Path (Get-Location).Path 'installer\windows\nusariksa-update.iss')
+          if ($LASTEXITCODE -ne 0) { throw 'Update compiler failed.' }
+          $updater=Join-Path $updateDir 'NusaRiksa-Update-x64-evaluation.exe'
+          $hash=(Get-FileHash -LiteralPath $updater).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText((Join-Path $updateDir 'SHA256SUMS.txt'),($hash+'  NusaRiksa-Update-x64-evaluation.exe'+[Environment]::NewLine),(New-Object Text.UTF8Encoding($false)))
+          & .\installer\windows\update-smoke.ps1
+          # The previous full install had a real synthetic administrator.
+          # Verify the upgraded database still reports configured, not empty.
+          . (Join-Path $AppRoot 'tools\initial-setup-process.ps1')
+          $child=Start-InitialSetupProcess
+          try {
+            $task=$child.StandardOutput.ReadLineAsync()
+            if (-not $task.Wait(15000) -or ($task.Result | ConvertFrom-Json).status -cne 'configured' -or -not $child.WaitForExit(10000) -or $child.ExitCode -ne 0) { throw 'Previous administrator not preserved.' }
+          } finally {
+            if (-not $child.HasExited) { $child.Kill(); $child.WaitForExit() }
+            $child.Dispose()
+          }
+          foreach ($name in @('NusaRiksa.exe','NusaRiksaManager.exe')) {
+            if ((Get-FileHash -LiteralPath (Join-Path $AppRoot $name)).Hash -cne (Get-FileHash -LiteralPath (Join-Path $stage $name)).Hash) { throw 'Unexpected native component replacement.' }
+          }
+          foreach ($relative in @('index.html','assets/styles.css','assets/app.js')) {
+            $url=if ($relative -eq 'index.html') { '/' } else { '/'+$relative }
+            $served=Join-Path $env:RUNNER_TEMP 'nr-served-content.bin'
+            Invoke-WebRequest -UseBasicParsing -Uri ("http://localhost:"+$AppPort+$url) -OutFile $served -TimeoutSec 15
+            if ((Get-FileHash -LiteralPath $served).Hash -cne (Get-FileHash -LiteralPath (Join-Path $app ('apps/web/'+$relative))).Hash) { throw 'Service did not serve target web bytes.' }
+          }
+          & .\installer\windows\verify-update-artifact.ps1 -Directory $updateDir -ExpectedSha256 $hash
+          "update_sha=$hash" >> $env:GITHUB_OUTPUT
+          Write-Output ('PASS: actual cross-commit update from '+$env:BASE_SHA+' to '+$head+'; previous administrator and target web bytes verified.')
+      - name: Simpan hanya updater yang telah diuji
+        id: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: nusariksa-windows-update-evaluation
+          path: |
+            dist/update/NusaRiksa-Update-x64-evaluation.exe
+            dist/update/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  independent_update_inspection:
+    needs: evaluation_update
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.evaluation_update.outputs.artifact_id }}
+          path: ${{ runner.temp }}/nusariksa-independent-update
+          merge-multiple: true
+      - name: Verifikasi updater tanpa build lokal
+        shell: powershell
+        env:
+          UPDATE_DIR: ${{ runner.temp }}/nusariksa-independent-update
+          EXPECTED_UPDATE_SHA: ${{ needs.evaluation_update.outputs.update_sha }}
+        run: .\installer\windows\verify-update-artifact.ps1 -Directory $env:UPDATE_DIR -ExpectedSha256 $env:EXPECTED_UPDATE_SHA
+
+  windows_gate:
+    needs: [plan, evaluation, independent_inspection, evaluation_update, independent_update_inspection]
+    if: ${{ always() && needs.plan.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      PLAN: ${{ needs.plan.result }}
+      MODE: ${{ needs.plan.outputs.mode }}
+      FULL: ${{ needs.evaluation.result }}
+      FULL_INSPECTION: ${{ needs.independent_inspection.result }}
+      UPDATE: ${{ needs.evaluation_update.result }}
+      UPDATE_INSPECTION: ${{ needs.independent_update_inspection.result }}
+    steps:
+      - name: Pastikan jalur yang dipilih benar-benar lulus
+        shell: bash
+        run: |
+          test "$PLAN" = success
+          case "$MODE" in
+            full) test "$FULL" = success && test "$FULL_INSPECTION" = success ;;
+            update) test "$UPDATE" = success && test "$UPDATE_INSPECTION" = success ;;
+            *) exit 1 ;;
+          esac
