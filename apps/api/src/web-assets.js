@@ -8,6 +8,8 @@ const ASSETS = new Map([
   ['/assets/brand/nusariksa-primary.svg', { file: 'assets/brand/nusariksa-primary.svg', type: 'image/svg+xml' }],
   ['/assets/brand/nusariksa-dark.svg', { file: 'assets/brand/nusariksa-dark.svg', type: 'image/svg+xml' }],
   ['/assets/brand/nusariksa-icon.svg', { file: 'assets/brand/nusariksa-icon.svg', type: 'image/svg+xml' }],
+  ['/assets/mfa-qr.js', { file: 'assets/mfa-qr.js', type: 'text/javascript; charset=utf-8' }],
+  ['/assets/qrcode-generator.js', { file: 'assets/qrcode-generator.js', type: 'text/javascript; charset=utf-8' }],
   ['/assets/app.js', { file: 'assets/app.js', type: 'text/javascript; charset=utf-8' }],
   ['/assets/account-access-model.js', { file: 'assets/account-access-model.js', type: 'text/javascript; charset=utf-8' }],
   ['/assets/admin-onboarding-ui.js', { file: 'assets/admin-onboarding-ui.js', type: 'text/javascript; charset=utf-8' }],
