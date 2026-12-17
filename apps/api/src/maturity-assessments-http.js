@@ -2,6 +2,7 @@ import {originAccepted,tokenFromCookies} from './auth-http.js';
 import {userHasPermission} from './authorization.js';
 import {findSession} from './sessions.js';
 import {MaturityError} from './maturity-models.js';
+import {getMaturityReport,makeMaturityPdf} from './maturity-report-pdf.js';
 import {
   submitMaturityAssessment,reviewMaturityAssessment,listMaturityReviewHistory,
   listPendingMaturityReviews,
@@ -19,6 +20,7 @@ const SUBMIT=new RegExp('^/maturity-assessments/'+ID+'/submit'+String.fromCharCo
 const REVIEW_QUEUE='/maturity-assessments/review-queue';
 const REVIEW=new RegExp('^/maturity-assessments/'+ID+'/review$','i');
 const REVIEWS=new RegExp('^/maturity-assessments/'+ID+'/reviews$','i');
+const REPORT=new RegExp('^/maturity-assessments/'+ID+'/report\\.pdf$','i');
 const MAX_BODY=6000;
 function respond(response,status,value){
   response.writeHead(status);
@@ -50,12 +52,13 @@ export function createMaturityAssessmentsHandler({
   history=listMaturityDomainHistory,
   submit=submitMaturityAssessment,review=reviewMaturityAssessment,
   reviews=listMaturityReviewHistory,queue=listPendingMaturityReviews,
+  report=getMaturityReport,
 }){
   return async function handleMaturityAssessment(request,response){
     const path=request.url??'',method=request.method;
     const matchSingle=SINGLE.exec(path),matchResult=RESULT.exec(path),
       matchHistory=HISTORY.exec(path),matchSubmit=SUBMIT.exec(path),
-      matchReview=REVIEW.exec(path),matchReviews=REVIEWS.exec(path);
+      matchReview=REVIEW.exec(path),matchReviews=REVIEWS.exec(path),matchReport=REPORT.exec(path);
     const supported=(path==='/maturity-assessments'&&['GET','POST'].includes(method))
       ||(path===REVIEW_QUEUE&&method==='GET')
       ||(matchSingle&&method==='GET')
@@ -63,7 +66,8 @@ export function createMaturityAssessmentsHandler({
       ||(matchHistory&&method==='GET')
       ||(matchSubmit&&method==='POST')
       ||(matchReview&&method==='POST')
-      ||(matchReviews&&method==='GET');
+      ||(matchReviews&&method==='GET')
+      ||(matchReport&&method==='GET');
     if(!supported){respond(response,404,{error:'Not found'});return;}
     if(!db||!appOrigin){respond(response,503,{error:'Unavailable'});return;}
     const writing=method==='POST'||method==='PUT';
@@ -78,6 +82,16 @@ export function createMaturityAssessmentsHandler({
       respond(response,403,{error:'Forbidden'});return;
     }
     try{
+      if(matchReport){
+        if(!await userHasPermission(db,session.userId,'reports:read')){
+          respond(response,403,{error:'Forbidden'});return;
+        }
+        const pdf=makeMaturityPdf(await report(db,{actorId:session.userId,assessmentId:matchReport[1]}));
+        response.setHeader('Content-Type','application/pdf');
+        response.setHeader('Content-Disposition','attachment; filename="nusariksa-maturitas-'+matchReport[1]+'.pdf"');
+        response.setHeader('Cache-Control','no-store');
+        response.writeHead(200);response.end(pdf);return;
+      }
       if(method==='GET'){
         const value=path===REVIEW_QUEUE?await queue(db,{actorId:session.userId})
           :path==='/maturity-assessments'
