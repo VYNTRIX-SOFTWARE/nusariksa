@@ -15,7 +15,7 @@ test('halaman penilaian maturitas memakai izin, CSP, dan render DOM aman',async(
     for(const id of [
       'maturity-assessments-menu','page-maturity-assessments','ma-assessment-select',
       'ma-create-form','ma-create-model','ma-create-version','ma-create-title',
-      'ma-detail','ma-domain-list','ma-next-unassessed','ma-guided-help',
+      'ma-detail','ma-domain-list','ma-next-unassessed','ma-guided-help','ma-export-pdf',
       'ma-criteria','ma-rating-form',
       'ma-rating-level','ma-rating-justification','ma-rating-evidence',
       'ma-history','ma-overall','maturity-policy-form','maturity-policy-method',
@@ -38,6 +38,8 @@ test('halaman penilaian maturitas memakai izin, CSP, dan render DOM aman',async(
     assert.match(ui,/createElement/);
     assert.match(ui,/maturity-assessments/);
     assert.match(ui,/onAuthFailure/);
+    assert.match(ui,/ma-export-pdf/);
+    assert.match(ui,/reports:read/);
     assert.doesNotMatch(ui,/\.innerHTML\s*=/);
     assert.equal((await fetch(base+'/assets/maturity-engine-internal.js')).status,404);
   }finally{server.close();await once(server,'close');}

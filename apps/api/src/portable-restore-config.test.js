@@ -28,3 +28,9 @@ test('portable journal selects original or committed keys and rejects unexpected
   assert.equal(choosePortableEnvironment(meta,replacement,null,true),replacement);
   for(const args of [[replacement,null,false],[original,null,true],[unknown,replacement,true],[original,unknown,true]])assert.throws(()=>choosePortableEnvironment(meta,...args));
 });
+
+test('portable recovery retains alternate destination ports',()=>{
+ const alternate=url.replace(':55432/',':55433/');
+ const out=parseEnv(buildPortableEnvironment({...target,DATABASE_URL:alternate,PORT:'3001',APP_ORIGIN:'http://localhost:3001'},source,alternate));
+ assert.equal(out.DATABASE_URL,alternate);assert.equal(out.PORT,'3001');assert.equal(out.APP_ORIGIN,'http://localhost:3001');
+});

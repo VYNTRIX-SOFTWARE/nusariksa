@@ -7,6 +7,7 @@ $baseArgs = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
 function Invoke-Setup([string]$ModeArgs,[bool]$ExpectSuccess) {
     $p = Start-Process -FilePath $exe -ArgumentList ($baseArgs + ' ' + $ModeArgs) -Wait -PassThru
     if (($p.ExitCode -eq 0) -ne $ExpectSuccess) { throw "Unexpected setup exit code: $($p.ExitCode) for $ModeArgs" }
+    if ($ExpectSuccess -and (Test-Path -LiteralPath (Join-Path $DataRoot 'config\application.env'))) { Read-InstalledPorts }
 }
 function Assert-Mode([string]$Mode) {
     if ((Get-Content -LiteralPath (Join-Path $AppRoot 'installation-mode.txt') -Raw) -cne $Mode) { throw 'Incorrect mode marker.' }
@@ -44,7 +45,11 @@ if ((Test-Path -LiteralPath $AppRoot) -or (Test-Path -LiteralPath $DataRoot) -or
     (Get-Service $DbService,$AppService -ErrorAction SilentlyContinue) -or
     (Get-NetFirewallRule -Name 'NusaRiksa-LAN-HTTPS' -ErrorAction SilentlyContinue)) { throw 'Host is not disposable.' }
 Invoke-Setup '/MODE=invalid' $false
-Invoke-Setup '/MODE=client' $true
+Invoke-Setup '/MODE=client' $false
+Invoke-Setup '/MODE=client /SERVERURL=http://server.example.test' $false
+Invoke-Setup '/MODE=client /SERVERURL=https://user@server.example.test' $false
+Invoke-Setup '/MODE=client /SERVERURL=https://server.example.test:8443' $true
+if ((Get-Content -LiteralPath (Join-Path $AppRoot 'client-origin.txt') -Raw) -cne 'https://server.example.test:8443') { throw 'Client origin default missing or changed.' }
 Assert-Mode 'client'
 Assert-NoServer
 if (-not (Test-Path -LiteralPath (Join-Path $AppRoot 'NusaRiksa.exe') -PathType Leaf)) { throw 'Client desktop missing.' }
@@ -55,8 +60,42 @@ Assert-Mode 'client'
 Assert-NoServer
 Invoke-Uninstall
 Assert-NoServer
-Write-Output 'PASS: client components, mode collision and uninstall.'
-Invoke-Setup '/MODE=server' $true
+Write-Output 'PASS: client address validation, persistent HTTPS installation default, mode collision and uninstall.'
+# Synthetic orphan path matching uninstall after a failed provisioning attempt.
+# Test on hosted disposable runner only; preserve the fixture byte for byte.
+if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Hosted orphan fixture required.' }
+New-Item -ItemType Directory -Path $DataRoot | Out-Null
+Invoke-Checked 'icacls.exe' @($DataRoot,'/inheritance:r','/grant:r','*S-1-5-18:(OI)(CI)F','*S-1-5-32-544:(OI)(CI)F') | Out-Null
+$fixture = Join-Path $DataRoot 'installation-status.txt'
+Write-PrivateText $fixture 'synthetic orphan'
+$fixtureHash = (Get-FileHash -LiteralPath $fixture).Hash
+$parent = Split-Path -Parent $DataRoot
+$priorOrphans = @(Get-ChildItem -LiteralPath $parent -Directory -Filter 'NusaRiksa-arsip-*' | Select-Object -ExpandProperty Name)
+Invoke-Setup '/MODE=client' $false
+if ((Get-FileHash -LiteralPath $fixture).Hash -ne $fixtureHash) { throw 'Blocked setup changed orphan.' }
+Invoke-Setup '/MODE=client /ARCHIVEOLDDATA /SERVERURL=https://server.example.test:8443' $true
+Assert-Mode 'client'
+Assert-NoServer
+$orphans = @(Get-ChildItem -LiteralPath $parent -Directory -Filter 'NusaRiksa-arsip-*' | Where-Object Name -notin $priorOrphans)
+if ($orphans.Count -ne 1 -or (Get-FileHash -LiteralPath (Join-Path $orphans[0].FullName 'installation-status.txt')).Hash -ne $fixtureHash) { throw 'Orphan archive differs.' }
+Invoke-Uninstall
+Assert-NotLink $orphans[0].FullName
+Remove-Item -LiteralPath $orphans[0].FullName -Recurse -Force
+Write-Output 'PASS: explicit orphan archive permits new install and preserves old data; silent default rejected.'
+$blockers = @()
+try {
+    foreach ($port in @(3000,55432)) {
+        $listener = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback,$port)
+        $listener.ExclusiveAddressUse = $true
+        $listener.Start()
+        $blockers += $listener
+    }
+    Invoke-Setup '/MODE=server' $true
+    if ($AppPort -le 3000 -or $DbPort -le 55432) { throw 'Default collision did not select alternatives.' }
+    if ((Get-Content -LiteralPath (Join-Path $AppRoot 'local-port.txt') -Raw) -cne [string]$AppPort) { throw 'Desktop port marker mismatch.' }
+    foreach ($listener in $blockers) { if (-not $listener.Server.IsBound) { throw 'Existing listener was disturbed.' } }
+    Write-Output 'PASS: real occupied default ports select persistent alternatives without stopping other listeners.'
+} finally { foreach ($listener in $blockers) { $listener.Stop() } }
 Assert-Mode 'server'
 if (Test-Path -LiteralPath (Join-Path $AppRoot 'NusaRiksa.exe')) { throw 'Headless server contains desktop.' }
 foreach ($name in @($DbService,$AppService)) {
@@ -87,6 +126,7 @@ function Assert-ManagerStatus([string]$Expected) {
     }
 }
 Assert-ManagerStatus 'Running'
+& (Join-Path $PSScriptRoot 'initial-setup-smoke.ps1')
 $oldFixture = $env:NR_MANAGER_CI
 try {
     $env:NR_MANAGER_CI = '1'
@@ -285,6 +325,31 @@ Invoke-RestoreFixture 'rollback' $reattached[0].FullName
 if (Test-Path -LiteralPath $retainedMarker) { throw 'Retained marker not consumed.' }
 $reattachHashes = @($preservedFiles | ForEach-Object { (Get-FileHash -LiteralPath $_).Hash })
 if (Compare-Object $preservedHashes $reattachHashes) { throw 'Reattach changed keys or configuration.' }
+# Reproduce the prior UAT failure state using a real provisioned test cluster.
+# The failure history is synthetic, but the service detach and repair are real.
+if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Hosted repair fixture required.' }
+Remove-OwnedService $AppService $Wrapper
+Remove-OwnedService $DbService (Join-Path $PgBin 'pg_ctl.exe')
+for ($attempt=0; $attempt -lt 30 -and (Get-Service $DbService,$AppService -ErrorAction SilentlyContinue); $attempt++) { Start-Sleep -Seconds 1 }
+if (Get-Service $DbService,$AppService -ErrorAction SilentlyContinue) { throw 'Repair fixture service remains.' }
+$history = Join-Path $DataRoot 'installation-status.txt'
+Write-PrivateText $history (@('acl-secured','initdb','configure-database','register-database-service','start-database-service','provision-database','{"status":"PASS","postgresMajor":17,"migrations":37}','configure-application','register-application-service','start-application-service','application-readiness','FAILED application-readiness RuntimeException') -join [Environment]::NewLine)
+$programParent = Split-Path -Parent $AppRoot
+$priorArchives = @(Get-ChildItem -LiteralPath $programParent -Directory -Filter 'NusaRiksa-repair-*' | Select-Object -ExpandProperty Name)
+Invoke-Setup '/MODE=standalone /REPAIR' $false
+Invoke-Setup '/MODE=server' $false
+Invoke-Setup '/MODE=server /REPAIR' $true
+Assert-Mode 'server'
+Wait-Ready
+Assert-ManagerStatus 'Running'
+if (Test-Path -LiteralPath $retainedMarker) { throw 'Repair marker not consumed.' }
+if (Compare-Object $preservedHashes @($preservedFiles | ForEach-Object { (Get-FileHash -LiteralPath $_).Hash })) { throw 'Repair changed protected configuration.' }
+Invoke-RestoreFixture 'rollback' $reattached[0].FullName
+$archives = @(Get-ChildItem -LiteralPath $programParent -Directory -Filter 'NusaRiksa-repair-*' | Where-Object Name -notin $priorArchives)
+if ($archives.Count -ne 1 -or -not (Test-Path -LiteralPath (Join-Path $archives[0].FullName 'installation-mode.txt'))) { throw 'Repair archive missing.' }
+Assert-NotLink $archives[0].FullName
+Remove-Item -LiteralPath $archives[0].FullName -Recurse -Force
+Write-Output 'PASS: failed-install repair preserves original cluster, keys and data; incorrect mode and ordinary reinstall rejected.'
 Invoke-Uninstall
 if (-not (Test-Path -LiteralPath $retainedMarker -PathType Leaf)) { throw 'Retained marker not recreated.' }
 Write-Output 'PASS: explicit reinstall reattached original database and preserved keys, OID and data.'

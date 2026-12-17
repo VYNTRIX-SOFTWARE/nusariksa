@@ -1,3 +1,4 @@
+import {validDbPort} from '../apps/api/src/windows-ports.js';
 // Synthetic administrator in a disposable installed CI database only.
 import assert from 'node:assert/strict';
 import {createPool} from '../apps/api/src/database.js';
@@ -8,7 +9,7 @@ import {issueSetupAuthorization} from '../apps/api/src/setup-authorization.js';
 if(process.platform!=='win32'||process.env.GITHUB_ACTIONS!=='true'||process.env.RUNNER_ENVIRONMENT!=='github-hosted'||process.env.NR_SETUP_CI!=='1')
   throw new Error('Hosted Windows setup fixture required');
 const u=new URL(process.env.NR_OWNER_URL);
-if(u.protocol!=='postgresql:'||u.hostname!=='127.0.0.1'||u.port!=='55432'||
+if(u.protocol!=='postgresql:'||u.hostname!=='127.0.0.1'||!validDbPort(u.port)||
   u.username!=='nusariksa_owner'||u.pathname!=='/nusariksa'||u.search||u.hash||!/^[a-f0-9]{64}$/.test(u.password))
   throw new Error('Dedicated fixture owner required');
 const pool=createPool(u.href);

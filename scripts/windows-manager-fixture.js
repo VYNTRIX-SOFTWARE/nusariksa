@@ -1,7 +1,8 @@
+import {validDbPort} from '../apps/api/src/windows-ports.js';
 // Synthetic Manager recovery fixture on a disposable hosted Windows server only.
 import {readFile} from 'node:fs/promises';
 import {parseEnv} from 'node:util';
-import {hashPassword} from '../apps/api/src/passwords.js';
+import {verifyPassword} from '../apps/api/src/passwords.js';
 import {readMfaKey,startTotpEnrollment,confirmTotpEnrollmentInTransaction,base32Decode,totpForStep} from '../apps/api/src/totp-mfa.js';
 import {createPool} from '../apps/api/src/database.js';
 import {createCatalogInTransaction,addControlInTransaction,
@@ -17,7 +18,7 @@ if(process.platform!=='win32'||process.env.GITHUB_ACTIONS!=='true'||process.env.
 const provision=parseEnv(await readFile(process.argv[2],'utf8'));
 const config=parseEnv(await readFile(process.argv[3],'utf8'));
 const url=new URL(provision.NR_OWNER_URL);
-if(url.protocol!=='postgresql:'||url.hostname!=='127.0.0.1'||url.port!=='55432'||url.username!=='nusariksa_owner'||url.pathname!=='/nusariksa'||url.search||url.hash||!/^[a-f0-9]{64}$/.test(url.password))throw Error('Dedicated fixture required');
+if(url.protocol!=='postgresql:'||url.hostname!=='127.0.0.1'||!validDbPort(url.port)||url.username!=='nusariksa_owner'||url.pathname!=='/nusariksa'||url.search||url.hash||!/^[a-f0-9]{64}$/.test(url.password))throw Error('Dedicated fixture required');
 const keyring=configureEvidenceKeys({keysJson:config.EVIDENCE_KEYRING,activeId:config.EVIDENCE_ACTIVE_KEY_ID});
 if(!keyring?.keys||typeof config.MFA_ENCRYPTION_KEY!=='string')throw Error('Synthetic keys missing');
 const mfaKey=readMfaKey(config.MFA_ENCRYPTION_KEY);
@@ -25,10 +26,11 @@ const pool=createPool(url.href);
 const db=await pool.connect();
 try{
   await db.query('BEGIN');
-  const institution=await db.query("INSERT INTO institutions(name,kind) VALUES('Recovery Fixture BPR','BPR') RETURNING id");
+  const institution=await db.query("SELECT id FROM institutions WHERE name='Recovery Fixture BPR' AND kind='BPR'");
   const password='Synthetic-manager-recovery-fixture-2026';
   const user=await db.query(
-    "INSERT INTO users(email,status,password_hash) VALUES ('recovery-fixture@example.test','active',$1) RETURNING id",[await hashPassword(password)]);
+    "SELECT u.id,u.password_hash FROM users u JOIN user_roles r ON r.user_id=u.id WHERE u.email='recovery-fixture@example.test' AND u.status='active' AND r.role='SUPER_ADMIN'");
+  if(institution.rowCount!==1||user.rowCount!==1||!await verifyPassword(password,user.rows[0].password_hash))throw Error('Installed initial administrator not verified');
   const actorId=user.rows[0].id;
   await db.query("INSERT INTO user_roles(user_id,role) VALUES ($1,'IT_OFFICER')",[actorId]);
   const catalog=await createCatalogInTransaction(db,{

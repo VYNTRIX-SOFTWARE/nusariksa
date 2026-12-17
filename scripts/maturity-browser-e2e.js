@@ -9,6 +9,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createServer as createNetServer} from 'node:net';
 import {createPool} from '../apps/api/src/database.js';
+import {buildMaturityReportInTransaction} from '../apps/api/src/maturity-report-pdf.js';
 import {runMigrations} from '../apps/api/src/migrations.js';
 import {hashPassword} from '../apps/api/src/passwords.js';
 import {createServer} from '../apps/api/src/server.js';
@@ -970,6 +971,50 @@ async function runBrowser(base,db,fixture,desktopOptions){
       "!document.getElementById('assessment-create-submit').disabled",
       '26 referenced controls available for explicit assessment selection');
     assert.equal(await evalJs("document.getElementById('assessment-create-control-count').textContent.includes('26 dari 26')"),true);
+    await c.command('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+    const scopeLayout=await evalJs(`(()=>{
+      const dialog=document.getElementById('assessment-create-dialog').getBoundingClientRect();
+      const list=document.getElementById('assessment-create-control-list').getBoundingClientRect();
+      const rows=[...document.querySelectorAll('#assessment-create-control-list .assessment-control-choice')];
+      const cb=rows[0].querySelector('input').getBoundingClientRect();
+      const heading=rows[0].querySelector('strong').getBoundingClientRect();
+      const footer=document.getElementById('assessment-create-submit').getBoundingClientRect();
+      const body=document.querySelector('.assessment-create-body').getBoundingClientRect();
+      return {
+        wide:innerWidth<900||dialog.width>=Math.min(860,innerWidth-40),
+        checkboxFits:cb.width>=14&&cb.width<=24,
+        titleFits:heading.width>100&&heading.left>=cb.right&&heading.right<=list.right+1,
+        rowsVisible:rows.filter(r=>{const b=r.getBoundingClientRect();return b.top>=Math.max(list.top,body.top)-1&&b.bottom<=Math.min(list.bottom,body.bottom)+1}).length,
+        footerVisible:footer.top>=dialog.top&&footer.bottom<=dialog.bottom+1&&footer.bottom<=innerHeight
+      };
+    })()`);
+    assert.equal(scopeLayout.wide,true,'assessment modal must use available desktop width');
+    assert.equal(scopeLayout.checkboxFits,true,'checkbox must not consume full row width');
+    assert.equal(scopeLayout.titleFits,true,'control title must fit beside checkbox');
+    assert.ok(scopeLayout.rowsVisible>=2,'multiple controls must be visible at desktop size');
+    assert.equal(scopeLayout.footerVisible,true,'submit must remain visible');
+    await evalJs("document.getElementById('assessment-create-control-search').value='no-match-uat-xyz';document.getElementById('assessment-create-control-search').dispatchEvent(new Event('input'))");
+    assert.equal(await evalJs("!document.getElementById('assessment-create-control-empty').hidden && document.getElementById('assessment-create-select-all').disabled && document.getElementById('assessment-create-control-count').textContent.includes('26 dari 26')"),true);
+    await evalJs("document.getElementById('assessment-create-control-search').value='';document.getElementById('assessment-create-control-search').dispatchEvent(new Event('input'))");
+    assert.equal(await evalJs("document.getElementById('assessment-create-control-empty').hidden && !document.getElementById('assessment-create-select-all').disabled"),true);
+    await c.command('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+    const mobileScope=await evalJs(`(()=>{
+      const dialog=document.getElementById('assessment-create-dialog');
+      const body=dialog.querySelector('.assessment-create-body');
+      const list=document.getElementById('assessment-create-control-list');
+      list.scrollIntoView({block:'start'});
+      const d=dialog.getBoundingClientRect(),l=list.getBoundingClientRect();
+      const footer=document.getElementById('assessment-create-submit').getBoundingClientRect();
+      const row=list.querySelector('.assessment-control-choice');
+      const cb=row.querySelector('input').getBoundingClientRect(),title=row.querySelector('strong').getBoundingClientRect();
+      return {fits:d.width<=innerWidth&&l.width<=d.width,
+        titleFits:title.width>80&&title.left>=cb.right&&title.right<=l.right+1,
+        footerVisible:footer.bottom<=d.bottom+1&&footer.bottom<=innerHeight,
+        scrollable:body.scrollHeight>=body.clientHeight};
+    })()`);
+    assert.deepEqual(mobileScope,{fits:true,titleFits:true,footerVisible:true,scrollable:true});
+    await c.command('Emulation.clearDeviceMetricsOverride');
+    console.log('PASS: assessment modal desktop/mobile width, visible control titles, fixed checkbox sizing, persistent footer and filtered selection.');
     await evalJs("[...document.querySelectorAll('#assessment-create-control-list input[type=checkbox]')]"+
       ".slice(2).forEach(cb=>{cb.checked=false;cb.dispatchEvent(new Event('change',{bubbles:true}));})");
     assert.equal(await evalJs("document.getElementById('assessment-create-control-count').textContent.includes('2 dari 26')"),true);
@@ -1458,6 +1503,11 @@ async function runBrowser(base,db,fixture,desktopOptions){
       "document.getElementById('ma-review-form').requestSubmit()");
     await until("document.getElementById('ma-review-state').textContent.includes('Disetujui internal')",'approved in reviewer UI');
     assert.equal(await evalJs("document.getElementById('ma-review-form').hidden"),true);
+    assert.equal(await evalJs("document.getElementById('ma-export-pdf').hidden"),false);
+    const maturityPdf=await evalJs("(async()=>{const r=await fetch("+JSON.stringify('/maturity-assessments/'+fixture.assessmentId+'/report.pdf')+");const pdf=await r.text();return {status:r.status,final:pdf.includes('FINAL INTERNAL'),internal:pdf.includes('BUKAN PENILAIAN RESMI OJK')}})()");
+    assert.deepEqual(maturityPdf,{status:200,final:true,internal:true});
+    await evalJs("window.__maturityDownload='';document.addEventListener('click',function capture(e){if(e.target instanceof HTMLAnchorElement&&e.target.download.startsWith('nusariksa-maturitas-')){e.preventDefault();window.__maturityDownload=e.target.download;document.removeEventListener('click',capture,true)}},true);document.getElementById('ma-export-pdf').click()");
+    await until("window.__maturityDownload==="+JSON.stringify('nusariksa-maturitas-'+fixture.assessmentId+'.pdf'),'maturity PDF download button');
     const events=await db.query(
       'SELECT action,submission_cycle FROM maturity_assessment_review_events '+
       'WHERE assessment_id=$1 ORDER BY id',[fixture.assessmentId],
@@ -1501,7 +1551,7 @@ async function runBrowser(base,db,fixture,desktopOptions){
       "document.getElementById('new-password').value='UpdatedViewerPass_2026';"+
       "document.getElementById('confirm-password').value='UpdatedViewerPass_2026';"+
       "document.getElementById('change-password-form').requestSubmit()");
-    await until("document.getElementById('app-notice').textContent.includes('Password berhasil diganti')",'password changed in browser');
+    await until("document.getElementById('app-notice').textContent.includes('Kata sandi telah diganti')",'password changed in browser');
     assert.equal(await evalJs("document.getElementById('change-password-dialog').open"),false);
     const changedAccount=await db.query(
       "SELECT count(*)::int AS count FROM user_account_events WHERE action='PASSWORD_CHANGE'",
@@ -1522,6 +1572,10 @@ async function runBrowser(base,db,fixture,desktopOptions){
     await evalJs("document.getElementById('mfa-current-password').value='UpdatedViewerPass_2026';"+
       "document.getElementById('mfa-setup-form').requestSubmit()");
     await until("!document.getElementById('mfa-enroll-step').hidden",'TOTP enrollment secret');
+    await until("!document.getElementById('mfa-qr').hidden && document.getElementById('mfa-qr').width>100",'local authenticator QR visible');
+    assert.equal(await evalJs("document.getElementById('mfa-manual').open"),false);
+    const qrPixels=await evalJs("(()=>{const c=document.getElementById('mfa-qr'),p=c.getContext('2d').getImageData(0,0,c.width,c.height).data;return p[0]===255 && p.some((v,i)=>i%4===0 && v===0)})()");
+    assert.equal(qrPixels,true);
     const secret=await evalJs("document.getElementById('mfa-setup-secret').textContent");
     assert.match(secret,/^[A-Z2-7]{32}$/);
     const step=Math.floor(Date.now()/30000);
@@ -1532,7 +1586,10 @@ async function runBrowser(base,db,fixture,desktopOptions){
     const recovery=await evalJs("document.getElementById('mfa-recovery-codes').textContent");
     const codes=recovery.trim().split(/\s+/);
     assert.equal(codes.length,10);
-    await evalJs("document.getElementById('mfa-finish').click()");
+    assert.equal(await evalJs("document.getElementById('mfa-qr').hidden && document.getElementById('mfa-qr').width===1 && !document.getElementById('mfa-setup-secret').textContent && !document.getElementById('mfa-setup-uri').value"),true);
+    assert.equal(await evalJs("document.getElementById('mfa-finish').disabled"),true);
+    await evalJs("document.getElementById('mfa-recovery-ack').click();document.getElementById('mfa-finish').click()");
+    console.log('PASS: local QR enrollment, manual fallback collapsed, secret cleared, recovery acknowledgement.');
     await logout();
     await evalJs("document.getElementById('login-email').value='browser-viewer@example.test';"+
       "document.getElementById('login-password').value='UpdatedViewerPass_2026';"+
@@ -1658,6 +1715,7 @@ async function main(){
         create:(db,args)=>createMaturityAssessmentInTransaction(db,args),
         list:(db,args)=>listMaturityAssessments(db,args),
         detail:(db,args)=>getMaturityAssessmentInTransaction(db,args),
+        report:buildMaturityReportInTransaction,
         rate:(db,args)=>rateMaturityDomainInTransaction(db,args),
         history:(db,args)=>listMaturityDomainHistory(db,args),
         submit:(db,args)=>submitMaturityAssessmentInTransaction(db,args),
@@ -1668,7 +1726,11 @@ async function main(){
     });
     server.listen(port,'127.0.0.1');await once(server,'listening');
     await runBrowser(origin,client,fixture,desktop?{exe:desktop,enableReady:()=>{fixtureReady=true;}}:undefined);
-    if(desktop)await checkDesktopTls({exe:desktop,Cdp,waitFor,delay,openPort},phase);
+    if(desktop){
+      // Exercise manual endpoint recovery only while the normal local target is unavailable.
+      fixtureReady=false;
+      await checkDesktopTls({exe:desktop,Cdp,waitFor,delay,openPort},phase);
+    }
   }finally{
     if(server){server.close();await once(server,'close');}
     if(client){await client.query('ROLLBACK').catch(()=>{});client.release();}

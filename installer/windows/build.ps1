@@ -14,7 +14,24 @@ function Run([string]$exe, [string[]]$argv) {
 }
 function Fetch($item, [string]$target) {
     if ($item.sha256 -notmatch '^[0-9a-f]{64}$' -or $item.url -notmatch '^https://') { throw 'Invalid dependency lock.' }
-    Invoke-WebRequest -UseBasicParsing -Uri $item.url -OutFile $target
+    # Cache only immutable upstream downloads. Every cache hit is checked
+    # against the committed SHA-256 before it is copied or used.
+    if ($env:NR_RUNTIME_CACHE) {
+        $cache = $env:NR_RUNTIME_CACHE
+        New-Item -ItemType Directory -Path $cache -Force | Out-Null
+        $cached = Join-Path $cache ($item.sha256 + '.bin')
+        if (Test-Path -LiteralPath $cached) {
+            if ((Get-FileHash -Algorithm SHA256 -LiteralPath $cached).Hash -ne $item.sha256) { throw 'Cached dependency checksum mismatch.' }
+            Copy-Item -LiteralPath $cached -Destination $target
+            Write-Output 'Verified cached dependency.'
+        } else {
+            Invoke-WebRequest -UseBasicParsing -Uri $item.url -OutFile $target
+            if ((Get-FileHash -Algorithm SHA256 -LiteralPath $target).Hash -ne $item.sha256) { throw 'Dependency checksum mismatch.' }
+            Copy-Item -LiteralPath $target -Destination $cached
+        }
+    } else {
+        Invoke-WebRequest -UseBasicParsing -Uri $item.url -OutFile $target
+    }
     if ((Get-FileHash -Algorithm SHA256 -LiteralPath $target).Hash -ne $item.sha256) { throw 'Dependency checksum mismatch.' }
 }
 # Extract only the PostgreSQL payload; pgAdmin is a separate desktop product.
@@ -73,12 +90,12 @@ try {
         [IO.File]::WriteAllText((Join-Path $stage ('mode-' + $mode + '.txt')),$mode,(New-Object Text.UTF8Encoding($false)))
     }
     Copy-Item (Join-Path $PSScriptRoot 'WinSW-LICENSE.txt') (Join-Path $stage 'services\LICENSE.txt')
-    foreach ($name in @('dependencies.json','install.ps1','reattach.ps1','uninstall.ps1','common.ps1','bootstrap.ps1','bootstrap-wizard.ps1','configure-server.ps1','server-firewall.ps1','manager.ps1','manager-launch.ps1','manager-package-process.ps1','manager-audit.ps1')) {
+    foreach ($name in @('dependencies.json','install.ps1','reattach.ps1','repair.ps1','repair-preflight.ps1','archive-orphan.ps1','uninstall.ps1','common.ps1','bootstrap.ps1','bootstrap-wizard.ps1','initial-setup-process.ps1','configure-server.ps1','server-firewall.ps1','manager.ps1','manager-launch.ps1','manager-package-process.ps1','manager-audit.ps1')) {
         Copy-Item (Join-Path $PSScriptRoot $name) (Join-Path $stage 'tools')
     }
     $app = Join-Path $stage 'application'
     $archive = Join-Path $work 'source.zip'
-    Run 'git' @('-C',$root,'archive','--format=zip','--output',$archive,'HEAD','apps','database','regulations','scripts','tools','docs','package.json','package-lock.json','README.md','LICENSE','NOTICE.md','TRADEMARKS.md','SECURITY.md','CONTRIBUTING.md')
+    Run 'git' @('-C',$root,'archive','--format=zip','--output',$archive,'HEAD','apps','database','regulations','scripts','tools','docs','package.json','package-lock.json','README.md','LICENSE','LISENSI-PENGGUNA.txt','NOTICE.md','TRADEMARKS.md','SECURITY.md','CONTRIBUTING.md')
     Expand-Archive -LiteralPath $archive -DestinationPath $app
     $env:PATH = (Join-Path $stage 'runtime') + ';' + $env:PATH
     Push-Location $app
@@ -115,6 +132,17 @@ try {
     Run 'git' @('-C',$root,'archive','--format=zip','--output',(Join-Path $out 'NusaRiksa-source.zip'),'HEAD')
     $head = & git -C $root rev-parse HEAD
     if ($LASTEXITCODE -ne 0) { throw 'HEAD read failed.' }
+    $updateDir = Join-Path $out 'update'
+    $updateWork = Join-Path $out 'update-work'
+    New-Item -ItemType Directory -Path $updateDir,$updateWork -Force | Out-Null
+    $payload = Join-Path $updateWork 'upgrade-payload.zip'
+    & (Join-Path $PSScriptRoot 'build-update-payload.ps1') -Stage $stage -Output $payload -SourceCommit $head -Icon (Join-Path $desktop 'icons\icon.ico')
+    $payloadHash = (Get-FileHash -LiteralPath $payload -Algorithm SHA256).Hash.ToLowerInvariant()
+    Run $compiler @("/DPayload=$payload","/DPayloadSha256=$payloadHash","/DOutputPath=$updateDir",(Join-Path $PSScriptRoot 'nusariksa-update.iss'))
+    $updater = Join-Path $updateDir 'NusaRiksa-Update-x64-evaluation.exe'
+    if (-not (Test-Path -LiteralPath $updater -PathType Leaf)) { throw 'Update installer missing.' }
+    $updateHash = (Get-FileHash -LiteralPath $updater -Algorithm SHA256).Hash.ToLowerInvariant()
+    [IO.File]::WriteAllText((Join-Path $updateDir 'SHA256SUMS.txt'),($updateHash + '  NusaRiksa-Update-x64-evaluation.exe' + [Environment]::NewLine),(New-Object Text.UTF8Encoding($false)))
     $tree = & git -C $root rev-parse 'HEAD^{tree}'
     if ($LASTEXITCODE -ne 0) { throw 'Tree read failed.' }
     $sbom = Join-Path $out 'NusaRiksa-sbom.cdx.json'

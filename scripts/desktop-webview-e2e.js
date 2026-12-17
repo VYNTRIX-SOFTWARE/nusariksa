@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {spawn,spawnSync} from 'node:child_process';
-import {mkdtemp,readFile,readdir,rm} from 'node:fs/promises';
+import {copyFile,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {once} from 'node:events';
@@ -100,33 +100,33 @@ async function connect(browser,address){
   await browser.cdp.until("document.readyState === 'complete'",'workspace loaded');
   return browser.cdp;
 }
-async function closeWorkspace(browser,address){
+async function closeWorkspace(browser){
   // Send a native WM_CLOSE to the visible window, not an injected native IPC command.
   const ok=windows('powershell.exe',['-NoProfile','-NonInteractive','-Command',
     '(Get-Process -Id '+browser.child.pid+').CloseMainWindow()']);
   assert.match(ok,/^True$/i);
-  await browser.waitFor(async()=>{
-    const res=await fetch('http://127.0.0.1:'+browser.port+'/json/list',{signal:AbortSignal.timeout(2000)});
-    const pages=await res.json();
-    return !pages.some(t=>t.type==='page'&&t.url.startsWith(address+'/'));
-  },'workspace closed',15000);
-  browser.config=await attach(browser,t=>t.url.startsWith(CONFIG+'/'));
-  await browser.config.until("!document.getElementById('connect').disabled",'connection window restored');
+  await browser.waitFor(()=>browser.child.exitCode!==null,'desktop exits on workspace close',15000);
+  assert.equal(browser.child.exitCode,0,'closing the app must exit normally');
 }
 export async function launchDesktop(base,options){
   assert.equal(base,LOCAL);
-  const browser=await launch(options);
+  let browser=await launch(options);
   try{
+    assert.equal(await browser.config.evaluate("document.getElementById('connection-details').hidden"),false);
+    assert.match(await browser.config.evaluate("document.getElementById('status').textContent"),/belum siap/);
     await expectFailure(browser,'http://192.0.2.1:3000','HTTPS');
     await expectFailure(browser,base,'belum siap');
     options.enableReady();
     await connect(browser,base);
     await browser.cdp.until("document.getElementById('login-screen') && !document.getElementById('login-screen').hidden",'real login page');
-    await closeWorkspace(browser,base);
-    await connect(browser,base);
-    await browser.cdp.until("document.getElementById('login-screen') && !document.getElementById('login-screen').hidden",'login after reconnect');
+    await closeWorkspace(browser);
+    await stopDesktop(browser);
+    browser=await launch(options);
+    browser.cdp=await attach(browser,t=>{try{return new URL(t.url).origin===base;}catch{return false;}});
+    await browser.cdp.until("document.getElementById('login-screen') && !document.getElementById('login-screen').hidden",'automatic login page on relaunch');
+    assert.equal(await browser.config.evaluate("document.getElementById('connection-details').hidden"),true);
     assert.equal(await browser.config.evaluate("window.__TAURI__.core.invoke('saved_origin')"),base);
-    console.log('WebView2 PASS: local connection, not-ready rejection, reconnect and saved origin.');
+    console.log('WebView2 PASS: automatic startup, not-ready fallback, saved origin and clean desktop exit.');
     return browser;
   }catch(error){await stopDesktop(browser);throw error;}
 }
@@ -231,6 +231,27 @@ export async function checkDesktopTls(options,phase){
       await connect(browser,origin);
       await browser.cdp.until("document.getElementById('tls-fixture')?.textContent==='Synthetic HTTPS fixture'",'trusted TLS fixture in actual webview');
       console.log('WebView2 PASS: trusted Windows CA accepted by native probe and webview.');
+      await stopDesktop(browser);
+      browser=undefined;
+      // Use the exact installed executable and the same markers emitted by
+      // the Client installer, without changing the host installation mode.
+      const clientDir=await mkdtemp(join(tmpdir(),'nr-client-startup-'));
+      try {
+        const exe=join(clientDir,'NusaRiksa.exe');
+        await copyFile(options.exe,exe);
+        await writeFile(join(clientDir,'installation-mode.txt'),'client');
+        await writeFile(join(clientDir,'client-origin.txt'),origin);
+        browser=await launch({...options,exe});
+        browser.cdp=await attach(browser,t=>{try{return new URL(t.url).origin===origin;}catch{return false;}});
+        await browser.cdp.until("document.getElementById('tls-fixture')?.textContent==='Synthetic HTTPS fixture'",'automatic client startup from installed origin');
+        assert.equal(await browser.config.evaluate("document.getElementById('connection-details').hidden"),true);
+        assert.equal(await browser.config.evaluate("document.getElementById('local').hidden"),true);
+        assert.equal(await browser.config.evaluate("window.__TAURI__.core.invoke('saved_origin')"),origin);
+        console.log('WebView2 PASS: configured Client automatically opens trusted HTTPS server.');
+      } finally {
+        try{if(browser)await stopDesktop(browser);}
+        finally{browser=undefined;await rm(clientDir,{recursive:true,force:true,maxRetries:5,retryDelay:300});}
+      }
     }else{
       await expectFailure(browser,origin,'sertifikat HTTPS tidak dipercaya');
       assert.ok(handshakes>priorConnections,'native probe must reach the TLS listener');

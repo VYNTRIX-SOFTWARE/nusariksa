@@ -37,6 +37,14 @@ Gunakan **README.md** untuk memperkenalkan NusaRiksa, menjelaskan cara instalasi
 
 Tuliskan instruksi berdasarkan fungsi yang benar-benar tersedia. Gunakan bahasa yang jelas dan langsung, serta hindari memasukkan nomor PR, catatan sprint, atau status internal pengerjaan ke dalam dokumentasi pengguna. Batasan yang memengaruhi keputusan, keamanan, dan pelaporan tetap perlu dijelaskan secara faktual.
 
+## Bahasa antarmuka dan laporan
+
+- Gunakan bahasa Indonesia yang singkat, formal sewajarnya, dan sesuai istilah kerja BPR/BPRS. Satu pesan menyampaikan satu informasi atau tindakan.
+- Gunakan kata kerja langsung pada tombol, misalnya "Simpan", "Ajukan pemeriksaan", atau "Unduh PDF". Gunakan label konsisten untuk tindakan yang sama.
+- Pesan kesalahan menjelaskan masalah dan tindakan yang dapat dilakukan pengguna. Hindari pengantar, pengulangan, jargon pemasaran, dan kalimat yang tidak membantu menyelesaikan pekerjaan.
+- Laporan menyajikan data tersimpan, status, dan keputusan yang tercatat. Jangan membuat kesimpulan, fakta, atau persetujuan yang tidak tersedia. Peringatan keamanan dan batas penggunaan regulatori tetap wajib, cukup ditulis pada tempat yang relevan.
+- Tinjau teks yang terlihat pengguna pada setiap perubahan fitur, termasuk dialog, validasi, notifikasi, keadaan kosong, dan file hasil ekspor.
+
 ## Keamanan dan data
 
 Jangan commit password, token, kunci, data nasabah, dokumen internal BPR/BPRS, atau laporan pemeriksaan yang bersifat rahasia. Laporkan kerentanan melalui jalur privat sesuai [SECURITY.md](SECURITY.md), bukan issue publik yang memuat detail eksploitasi.

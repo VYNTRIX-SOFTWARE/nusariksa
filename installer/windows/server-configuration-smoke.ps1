@@ -1,6 +1,7 @@
 # CI only; called with the installed services and disposable standard-user client.
 param([Parameter(Mandatory=$true)][string]$Scratch,[Parameter(Mandatory=$true)][scriptblock]$OnLanReady)
 . (Join-Path $PSScriptRoot 'common.ps1')
+Read-InstalledPorts
 . (Join-Path $PSScriptRoot 'server-firewall.ps1')
 Assert-Admin
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable hosted CI required.' }

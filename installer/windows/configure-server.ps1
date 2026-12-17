@@ -8,6 +8,7 @@ param(
 )
 . (Join-Path $PSScriptRoot 'common.ps1')
 Assert-Admin
+Read-InstalledPorts
 $ConfigRoot = Join-Path $DataRoot 'config'
 $Pending = Join-Path $ConfigRoot 'server-change-pending'
 $Previous = Join-Path $Pending 'previous'
@@ -24,7 +25,7 @@ if ((Get-Service -Name $DbService).Status -ne 'Running') { throw 'Database NusaR
 
 function Get-CheckedConfiguration([string]$Directory) {
     Assert-NotLink $Directory
-    $output = @(& $Node (Join-Path $Application 'scripts\windows-validate-transport.js') $Directory)
+    $output = @(& $Node (Join-Path $Application 'scripts\windows-validate-transport.js') $Directory ([string]$AppPort) ([string]$DbPort))
     if ($LASTEXITCODE -ne 0 -or $output.Count -ne 1) { throw 'Konfigurasi atau identitas TLS tidak valid.' }
     return ($output[0] | ConvertFrom-Json)
 }
@@ -142,6 +143,7 @@ function Close-PreparedTransaction {
 }
 $configurationLock = Open-ServerConfigurationLock $ConfigRoot
 try {
+if (Test-Path -LiteralPath ($AppRoot + '-update-pending')) { throw 'Update recovery pending; rerun updater.' }
 if (Test-Path -LiteralPath (Join-Path $DataRoot 'admin\active-restore-pending')) { throw 'Active restore pending.' }
 if ($PSCmdlet.ParameterSetName -eq 'Recover') {
     if (-not (Test-Path -LiteralPath $Prepared)) { throw 'Tidak ada transaksi konfigurasi yang siap dipulihkan.' }

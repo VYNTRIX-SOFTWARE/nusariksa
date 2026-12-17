@@ -238,7 +238,7 @@ export function createPadkPreparationUI({api,getPermissions,getUserId,onAuthFail
     const phase=workflow?.status??'loading';
     const names={in_progress:'Sedang dikerjakan',submitted:'Menunggu pemeriksa',
       changes_requested:'Dikembalikan untuk perbaikan',
-      draft_accepted:'Draft internal diterima, bukan approval PADK',
+      draft_accepted:'Draft internal diterima, bukan persetujuan PADK',
       loading:'Memuat status pemeriksaan…'};
     $('pdk-review-state').textContent=(names[phase]??phase)+
       (workflow?' · Siklus '+workflow.submissionCycle:'')+
@@ -254,7 +254,7 @@ export function createPadkPreparationUI({api,getPermissions,getUserId,onAuthFail
     const guidance=[
       '',
       'Mulai: pilih kategori, periode, dan buat penilaian.',
-      'Isi indikator satu per satu, pilih peringkat, ganti placeholder dengan kondisi faktual, lalu simpan.',
+      'Pilih peringkat tiap indikator, isi kondisi aktual, lalu simpan.',
       'Jawaban lengkap. Lampirkan bukti yang tersedia, atau lanjutkan ke pemeriksaan draft.',
       'Draft dikirim. Pemeriksa meninjau kelengkapan dan catatan bukti.',
       'Draft internal diterima. Unduh kertas kerja, bukan laporan resmi regulator.',
@@ -496,7 +496,7 @@ export function createPadkPreparationUI({api,getPermissions,getUserId,onAuthFail
       return;
     }
     if(!await confirmAssessmentAction({title:'Ajukan kertas kerja PADK?',
-      description:'Ini pemeriksaan kelengkapan draft internal, bukan pengesahan nilai resmi OJK. Jawaban akan terkunci selama pemeriksaan.',
+      description:'Jawaban dikunci selama pemeriksaan draf internal. Pemeriksaan ini bukan pengesahan OJK.',
       confirmLabel:'Ajukan draft'}))return;
     state.busy=true;render();reviewMessage('');
     try{
@@ -540,7 +540,7 @@ export function createPadkPreparationUI({api,getPermissions,getUserId,onAuthFail
       await reviewStatus();
       void refreshReviewQueue();
       reviewMessage(decision==='accept_draft'
-        ?'Kelengkapan draft internal diterima; ini BUKAN approval resmi PADK.'
+        ?'Draft internal diterima. Bukan persetujuan resmi PADK.'
         :'Draft dikembalikan. Maker boleh memperbaiki dan mengajukan lagi.','success');
     }catch(error){
       if(onAuthFailure(error))return;
@@ -579,7 +579,7 @@ export function createPadkPreparationUI({api,getPermissions,getUserId,onAuthFail
     $('pdk-category-help').textContent=value==='1'
       ?'Kategori 1 · 80 indikator. Untuk BPR/BPRS dengan layanan digital dan/atau koneksi ke sistem aplikasi/infrastruktur TI mitra kerja.'
       :value==='2'?'Kategori 2 · 60 indikator. Untuk BPR/BPRS yang menyelenggarakan layanan perbankan dasar.'
-        :'Pilih kategori sesuai karakteristik layanan BPR/BPRS. Terdapat dua kategori pada instrumen ini.';
+        :'Pilih kategori sesuai layanan BPR/BPRS.';
   }
   function updatePeriodDescription(){
     const start=$('pdk-period-start').value,end=$('pdk-period-end').value;

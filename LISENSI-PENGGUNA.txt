@@ -1,0 +1,22 @@
+NUSARIKSA
+Ringkasan Ketentuan Penggunaan
+Dikembangkan oleh VYNTRIX
+
+1. Lisensi dan hak pengguna
+NusaRiksa adalah perangkat lunak sumber terbuka dengan lisensi GNU Affero General Public License versi 3 saja (AGPL-3.0-only). Anda boleh menggunakan aplikasi, termasuk untuk kegiatan komersial, mempelajari, mengubah, serta mendistribusikannya sesuai lisensi tersebut.
+
+2. Kewajiban lisensi
+Jika mendistribusikan aplikasi atau perubahannya, penuhi kewajiban penyertaan pemberitahuan lisensi dan penyediaan kode sumber yang sesuai. Jika menjalankan versi yang dimodifikasi melalui jaringan, pengguna yang berinteraksi dengannya harus ditawari akses ke kode sumber versi tersebut sesuai AGPL.
+
+3. Data dan penggunaan
+NusaRiksa dirancang untuk dijalankan pada infrastruktur masing-masing lembaga. Administrator bertanggung jawab mengatur akses, melindungi data, dan menyiapkan cadangan. Paket evaluasi ini ditujukan untuk pengujian; gunakan data sintetis, bukan data bank atau nasabah asli. Anjuran ini tidak membatasi hak yang diberikan oleh AGPL.
+
+4. Batasan dan dukungan
+Perangkat lunak disediakan tanpa jaminan sejauh diizinkan hukum. NusaRiksa bukan produk resmi atau disahkan OJK dan tidak otomatis menyatakan kepatuhan lembaga. Komponen pihak ketiga mengikuti lisensinya masing-masing.
+
+5. Naskah lisensi
+Ringkasan ini bukan lisensi baru dan tidak mengurangi hak atau menambah kewajiban di luar AGPL. Jika terdapat perbedaan, naskah lisensi AGPL yang berlaku. Salinan lengkap LICENSE tetap disertakan dalam folder instalasi.
+
+Kode sumber, lisensi dan pemberitahuan:
+https://github.com/VYNTRIX-SOFTWARE/nusariksa
+https://www.gnu.org/licenses/agpl-3.0.html

@@ -19,7 +19,7 @@ const CRITICALITY_GUIDANCE=Object.freeze({
   high:'Tinggi: gangguan berpotensi menghentikan transaksi/layanan kritis, menimbulkan dampak material, atau mengancam keamanan data.',
 });
 export const assetTypeGuidance=kind=>TYPE_GUIDANCE[kind]??
-  'Pilih jenis berdasarkan fungsi aset. Contoh tidak berarti aset sudah tercatat.';
+  'Pilih jenis sesuai fungsi aset. Contoh belum menjadi data aset.';
 export const assetCriticalityGuidance=level=>CRITICALITY_GUIDANCE[level]??
   'Tentukan berdasarkan dampak gangguan pada transaksi, layanan nasabah, data, dan alternatif pemulihan. Tidak ada nilai otomatis.';
 const CODE_PREFIX={server:'SRV',workstation:'PC',network:'NET',software:'APP',storage:'STO',other:'AST'};
@@ -263,13 +263,13 @@ export function createAssetRegisterUI({api,getPermissions,onAuthFailure}){
         body:id?{...data,expectedRevision:Number($('ti-assets-form').dataset.revision)}:data,
       }));
       $('ti-assets-dialog').close();
-      message(id?'Aset berhasil diperbarui.':'Aset berhasil ditambahkan.','success');
+      message(id?'Aset telah diperbarui.':'Aset telah ditambahkan.','success');
       await load();await detail(result.id);
     }catch(error){
       if(!onAuthFailure(error)){
         assetFormUX.showError(error?.status===409
           ?'Data aset telah berubah. Muat ulang sebelum menyimpan lagi.'
-          :'Data belum tersimpan. Periksa isian wajib dan coba kembali.');
+          :'Gagal menyimpan. Periksa isian wajib dan coba lagi.');
       }
     }finally{state.busy=false;sync();}
   });

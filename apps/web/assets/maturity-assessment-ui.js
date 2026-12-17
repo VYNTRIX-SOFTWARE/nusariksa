@@ -172,7 +172,8 @@ export function createMaturityAssessmentUI({
   function renderDetail(){
     const data=state.detail;
     $('ma-detail').hidden=!data;
-    $('ma-export-csv').hidden=!data;
+    $('ma-export-csv').hidden=!data||!getPermissions().includes('reports:read');
+    $('ma-export-pdf').hidden=!data||!getPermissions().includes('reports:read');
     if(!data){renderActions();return;}
     const summary=data.summary;
     $('ma-detail-title').textContent=data.title;
@@ -193,7 +194,7 @@ export function createMaturityAssessmentUI({
     $('ma-review-state').textContent='Status: '+(labels[status]??status)+
       ' · Siklus pengajuan: '+(data.review?.submissionCycle??0);
     $('ma-method').textContent=summary.methodLabel+' · '+
-      (summary.complete?'Semua domain telah dinilai.':'Agregat belum tersedia sebelum semua domain dinilai.');
+      (summary.complete?'Semua domain telah dinilai.':'Level agregat tersedia setelah semua domain dinilai.');
     $('ma-domains-count').textContent=data.domains.length+' domain';
     const nextDomain=data.domains.find(domain=>domain.level===null);
     $('ma-next-unassessed').disabled=state.busy||!nextDomain;
@@ -391,13 +392,22 @@ export function createMaturityAssessmentUI({
     if(button&&$('ma-review-queue').contains(button))
       void open(button.dataset.maReviewId);
   });
+  $('ma-export-pdf').addEventListener('click',async()=>{
+    if(!state.detail||!allowed()||!getPermissions().includes('reports:read'))return;
+    const id=state.detail.id,gen=state.generation;
+    try{
+      await downloadPrivateReport('/maturity-assessments/'+encodeURIComponent(id)+'/report.pdf',
+        'nusariksa-maturitas-'+id+'.pdf',{accept:'application/pdf'});
+      if(gen===state.generation)message('Laporan PDF diunduh.','success');
+    }catch(error){if(!onAuthFailure(error)&&gen===state.generation)message(reportDownloadError(error),'error');}
+  });
   $('ma-export-csv').addEventListener('click',async()=>{
     if(!state.detail)return;
     const id=state.detail.id;
     try{
       await downloadPrivateReport('/register-exports/maturity/'+encodeURIComponent(id)+'.csv',
         'nusariksa-maturitas-'+id+'.csv',{accept:'text/csv'});
-      message('Ekspor maturitas internal siap diunduh.','success');
+      message('File CSV diunduh.','success');
     }catch(error){if(!onAuthFailure(error))message(reportDownloadError(error),'error');}
   });
   $('ma-submit').addEventListener('click',async()=>{
@@ -410,7 +420,7 @@ export function createMaturityAssessmentUI({
       {method:'POST'}),async()=>{
       await open(id);
       if(queueAllowed())await loadQueue();
-    },'Penilaian berhasil diajukan ke pemeriksa.');
+    },'Penilaian telah diajukan.');
   });
   $('ma-review-form').addEventListener('submit',async event=>{
     event.preventDefault();
@@ -436,7 +446,7 @@ export function createMaturityAssessmentUI({
         state.busy=false;$('ma-review-form').reset();
         await open(id);
         if(queueAllowed())await loadQueue();
-        message('Keputusan pemeriksaan berhasil dicatat.','success');
+        message('Keputusan pemeriksaan telah dicatat.','success');
       }catch(error){
         if(gen===state.generation)failure(error,'Gagal menyimpan keputusan pemeriksaan.');
       }finally{state.busy=false;renderActions();}

@@ -153,7 +153,7 @@ export function createIncidentManagementUI({api,getPermissions,onAuthFailure}){
     options();
     $('ti-incidents-options-note').textContent=data.truncated
       ?'Daftar lebih dari 1.000 item. Perlu penyaringan tambahan oleh administrator.'
-      :'Pilihan aset/risiko diambil dari inventaris dan register risiko aktif.';
+      :'Pilih aset atau risiko yang masih aktif.';
   }
   function renderList(){
     const root=$('ti-incidents-list');root.replaceChildren();

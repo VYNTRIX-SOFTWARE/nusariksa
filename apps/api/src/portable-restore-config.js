@@ -1,3 +1,4 @@
+import {validDbPort,validLocalOrigin} from './windows-ports.js';
 import {createHash} from 'node:crypto';
 import {configureEvidenceKeys} from './evidence-keyring.js';
 import {readMfaKey} from './totp-mfa.js';
@@ -9,9 +10,9 @@ export const environmentHash=bytes=>createHash('sha256').update(bytes).digest('h
 // Restore only data-encryption keys. Do not evaluate or copy arbitrary env
 // variables, database credentials, source origins or transport identity.
 export function buildPortableEnvironment(target,source,runtimeUrl){
-  if(Object.keys(target).some(k=>!targetKeys.has(k))||target.DATABASE_URL!==runtimeUrl||target.APP_ORIGIN!=='http://localhost:3000'||target.PORT!=='3000')throw Error('Unexpected destination configuration');
+  if(Object.keys(target).some(k=>!targetKeys.has(k))||target.DATABASE_URL!==runtimeUrl||!validLocalOrigin(target.APP_ORIGIN,target.PORT))throw Error('Unexpected destination configuration');
   const url=new URL(runtimeUrl);
-  if(url.protocol!=='postgresql:'||url.hostname!=='127.0.0.1'||url.port!=='55432'||url.username!=='nusariksa_app'||url.pathname!=='/nusariksa'||url.search||url.hash||!HEX.test(url.password))throw Error('Invalid destination database URL');
+  if(url.protocol!=='postgresql:'||url.hostname!=='127.0.0.1'||!validDbPort(url.port)||url.username!=='nusariksa_app'||url.pathname!=='/nusariksa'||url.search||url.hash||!HEX.test(url.password))throw Error('Invalid destination database URL');
   if(typeof source.EVIDENCE_KEYRING!=='string'||typeof source.EVIDENCE_ACTIVE_KEY_ID!=='string')throw Error('Missing source keyring');
   if(source.EVIDENCE_ENCRYPTION_KEY!==undefined&&!HEX.test(source.EVIDENCE_ENCRYPTION_KEY))throw Error('Invalid legacy key');
   const ring=configureEvidenceKeys({legacyKey:source.EVIDENCE_ENCRYPTION_KEY,keysJson:source.EVIDENCE_KEYRING,activeId:source.EVIDENCE_ACTIVE_KEY_ID});

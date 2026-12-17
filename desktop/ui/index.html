@@ -1,7 +1,8 @@
 <!doctype html>
 <html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NusaRiksa — Koneksi</title><link rel="stylesheet" href="style.css"><script defer src="app.js"></script></head>
-<body><main><header><div class="mark" aria-hidden="true">N</div><div><h1>NusaRiksa</h1><p>VYNTRIX · Aplikasi desktop</p></div></header>
-<section><h2>Hubungkan ke NusaRiksa</h2><p id="connection-hint">Gunakan layanan lokal pada komputer ini atau masukkan alamat HTTPS server lembaga Anda.</p>
-<form id="connection"><label for="address">Alamat server</label><input id="address" type="text" spellcheck="false" autocomplete="off" maxlength="512" value="http://localhost:3000" required>
+<body><main><header><img class="brand-logo" src="nusariksa-primary.svg" alt="NusaRiksa"><div><p>Aplikasi desktop</p></div></header>
+<section id="startup" role="status" aria-live="polite"><h2>Membuka NusaRiksa</h2><div class="startup-indicator" aria-hidden="true"></div><p id="startup-status">Menyiapkan koneksi aplikasi…</p></section>
+<section id="connection-details" hidden><h2>Koneksi server</h2><p id="connection-hint">Pilih komputer lokal atau masukkan alamat HTTPS server lembaga.</p>
+<form id="connection"><label for="address">Alamat server</label><input id="address" type="text" spellcheck="false" autocomplete="off" maxlength="512" required>
 <button id="connect" type="submit" disabled>Hubungkan</button><button id="local" type="button" class="secondary" disabled>Gunakan komputer lokal</button></form>
-<p id="status" role="status" aria-live="polite"></p></section><footer>Pastikan alamat berasal dari administrator TI. Sertifikat HTTPS harus dipercaya Windows. Tidak ada bypass sertifikat.</footer></main></body></html>
+<p id="status" role="status" aria-live="polite"></p><footer>Gunakan alamat server dari administrator TI dan sertifikat HTTPS yang dipercaya Windows.</footer></section></main></body></html>

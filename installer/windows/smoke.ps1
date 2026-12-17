@@ -8,6 +8,12 @@ try {
     $p = Start-Process -FilePath $exe -ArgumentList ('/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG="' + $setupLog + '"') -Wait -PassThru
     Write-Output "Setup exit code: $($p.ExitCode)"
     if ($p.ExitCode -ne 0) { throw 'Installer exit code indicates failure.' }
+    $stageLog = Get-Content -LiteralPath $setupLog -Raw
+    foreach ($marker in @('NR_PROGRESS:initdb','NR_PROGRESS:provision-database','NR_PROGRESS:application-readiness','NR_PROGRESS:complete')) {
+        if (-not $stageLog.Contains($marker)) { throw ('Missing installer progress marker: ' + $marker) }
+    }
+    Write-Output 'PASS: actual setup receives provisioning progress events.'
+    Read-InstalledPorts
     $journal = Join-Path $DataRoot 'installation-status.txt'
     if (-not (Test-Path -LiteralPath $journal) -or (Get-Content -LiteralPath $journal -Tail 1) -ne 'complete') { throw 'Provisioning did not complete.' }
     foreach ($name in @($DbService,$AppService)) {
@@ -35,6 +41,39 @@ foreach ($name in @($DbService,$AppService)) {
 foreach ($port in @($AppPort,$DbPort)) {
     $listeners = @(Get-NetTCPConnection -State Listen -LocalPort $port)
     if ($listeners.Count -lt 1 -or @($listeners | Where-Object LocalAddress -ne '127.0.0.1').Count -gt 0) { throw 'Unexpected listener.' }
+}
+# Reproduce UAT collision in the actual WinSW child process, without
+# changing the host's global environment or starting an unrelated database.
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable hosted runner required.' }
+$wrapperXml = [IO.Path]::ChangeExtension($Wrapper,'.xml')
+Assert-NotLink $wrapperXml
+$originalXml = [IO.File]::ReadAllText($wrapperXml)
+if ($originalXml -notmatch '</service>') { throw 'Unexpected service XML.' }
+$fixtureXml = $originalXml.Replace('</service>', @'
+  <env name="DATABASE_URL" value="postgresql://wrong.invalid/not-nusariksa"/>
+  <env name="PORT" value="39999"/>
+  <env name="APP_ORIGIN" value="https://wrong.invalid"/>
+  <env name="PGHOST" value="wrong.invalid"/>
+  <env name="PGSSLMODE" value="require"/>
+  <env name="EVIDENCE_ENCRYPTION_KEY" value="wrong"/>
+  <env name="MFA_ENCRYPTION_KEY" value="wrong"/>
+</service>
+'@)
+try {
+    Stop-Service -Name $AppService
+    (Get-Service -Name $AppService).WaitForStatus('Stopped',[TimeSpan]::FromSeconds(40))
+    Write-PrivateText $wrapperXml $fixtureXml
+    Start-Service -Name $AppService
+    Wait-Ready
+    Write-Output 'PASS: actual Windows service ignores inherited application and PG environment collision.'
+} finally {
+    if ((Get-Service -Name $AppService).Status -ne 'Stopped') {
+        Stop-Service -Name $AppService
+        (Get-Service -Name $AppService).WaitForStatus('Stopped',[TimeSpan]::FromSeconds(40))
+    }
+    Write-PrivateText $wrapperXml $originalXml
+    Start-Service -Name $AppService
+    Wait-Ready
 }
 # Bind the installed executable to the binary built from this checkout.
 $builtDesktop = Join-Path (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path 'desktop\target\x86_64-pc-windows-msvc\release\NusaRiksa.exe'
@@ -225,6 +264,7 @@ $configBefore = (Get-FileHash -LiteralPath $serverConfig).Hash
 Restart-Service -Name $AppService
 Wait-Ready
 if ((Get-FileHash -LiteralPath $keys).Hash -ne $before -or (Get-FileHash -LiteralPath $serverConfig).Hash -ne $configBefore) { throw 'Config changed after restart.' }
+& (Join-Path $PSScriptRoot 'update-smoke.ps1')
 $p = Start-Process -FilePath (Join-Path $AppRoot 'unins000.exe') -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
 if ($p.ExitCode -ne 0) { throw 'Uninstall failed.' }
 for ($attempt = 0; $attempt -lt 30 -and (Test-Path -LiteralPath $AppRoot); $attempt++) {

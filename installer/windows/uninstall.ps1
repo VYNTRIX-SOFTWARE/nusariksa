@@ -19,6 +19,7 @@ try {
         $lock = Open-ServerConfigurationLock $config
     }
     if ((Test-Path -LiteralPath (Join-Path $DataRoot 'admin\active-restore-pending')) -or (Test-Path -LiteralPath (Join-Path $config 'server-change-pending'))) { throw 'Pending maintenance transaction.' }
+    if (Test-Path -LiteralPath ($AppRoot + '-update-pending')) { throw 'Update recovery pending; rerun updater.' }
     # Verify ownership before modifying anything; never delete a colliding rule.
     $ownsApp = Assert-OwnedService $AppService $Wrapper
     $ownsDb = Assert-OwnedService $DbService (Join-Path $PgBin 'pg_ctl.exe')
@@ -48,6 +49,12 @@ try {
         if (-not (Test-Path -LiteralPath $wrapperConfig -PathType Leaf)) { throw 'Unexpected service configuration path.' }
         Remove-Item -LiteralPath $wrapperConfig -Force
         if (Test-Path -LiteralPath $wrapperConfig) { throw 'Generated service configuration remains.' }
+    }
+    $portMarker = Join-Path $AppRoot 'local-port.txt'
+    if (Test-Path -LiteralPath $portMarker) {
+        Assert-NotLink $portMarker
+        if (-not (Test-Path -LiteralPath $portMarker -PathType Leaf)) { throw 'Unexpected desktop port marker.' }
+        Remove-Item -LiteralPath $portMarker -Force
     }
 } finally {
     if ($lock) { $lock.Dispose() }

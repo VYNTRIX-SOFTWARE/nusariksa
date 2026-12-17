@@ -6,6 +6,7 @@ import {
   listMaturityReviewHistory,listPendingMaturityReviews,
 } from '../src/maturity-assessment-reviews.js';
 import {createPool} from '../src/database.js';
+import {buildMaturityReportInTransaction} from '../src/maturity-report-pdf.js';
 import {runMigrations} from '../src/migrations.js';
 import {createSession} from '../src/sessions.js';
 import {createServer} from '../src/server.js';
@@ -74,6 +75,7 @@ test('HTTP asesmen maturitas memerlukan policy, mengaudit revisi, dan tidak memb
         maturityAssessmentHandlers:{
           create:(client,args)=>createMaturityAssessmentInTransaction(client,args),
           detail:(client,args)=>getMaturityAssessmentInTransaction(client,args),
+          report:buildMaturityReportInTransaction,
           rate:(client,args)=>rateMaturityDomainInTransaction(client,args),
           submit:(client,args)=>submitMaturityAssessmentInTransaction(client,args),
           review:(client,args)=>reviewMaturityAssessmentInTransaction(client,args),
@@ -154,6 +156,20 @@ test('HTTP asesmen maturitas memerlukan policy, mengaudit revisi, dan tidak memb
         assert.equal(result.modelVersionId,next.id);
         const assessmentId=result.id;
         const ratingPath='/maturity-assessments/'+assessmentId+'/domains/';
+        const reportPath='/maturity-assessments/'+assessmentId+'/report.pdf';
+        assert.equal((await send(reportPath)).status,401);
+        assert.equal((await send(reportPath,'GET',cookies.none)).status,403);
+        assert.equal((await send('/maturity-assessments/11111111-1111-4111-8111-111111111111/report.pdf','GET',cookies.viewer)).status,404);
+        const draftPdf=await send(reportPath,'GET',cookies.viewer);
+        assert.equal(draftPdf.status,200);
+        assert.equal(draftPdf.headers.get('content-type'),'application/pdf');
+        assert.match(draftPdf.headers.get('content-disposition'),/attachment; filename="nusariksa-maturitas-/);
+        assert.equal(draftPdf.headers.get('cache-control'),'no-store');
+        const draftText=Buffer.from(await draftPdf.arrayBuffer()).toString('latin1');
+        assert.match(draftText,/^%PDF-1.4/);
+        assert.match(draftText,/PRATINJAU INTERNAL/);
+        assert.match(draftText,/Belum tersedia/);
+        assert.doesNotMatch(draftText,/FINAL INTERNAL/);
         assert.equal((await send('/maturity-assessments','GET',cookies.viewer)).status,200);
         assert.equal((await send('/maturity-assessments/review-queue')).status,401);
         assert.equal((await send('/maturity-assessments/review-queue','GET',cookies.viewer)).status,403);
@@ -299,6 +315,15 @@ test('HTTP asesmen maturitas memerlukan policy, mengaudit revisi, dan tidak memb
         const ratedDetail=await(await send(reviewPath,'GET',cookies.viewer)).json();
         assert.equal(ratedDetail.review.status,'approved');
         assert.equal(ratedDetail.review.submissionCycle,2);
+        const finalPdf=await send(reportPath,'GET',cookies.reviewer);
+        assert.equal(finalPdf.status,200);
+        const finalText=Buffer.from(await finalPdf.arrayBuffer()).toString('latin1');
+        assert.match(finalText,/FINAL INTERNAL/);
+        assert.match(finalText,/Bank Uji Engine/);
+        assert.match(finalText,/rekaman uji\.pdf/);
+        assert.match(finalText,/Penilaian sesuai rubrik internal\./);
+        assert.match(finalText,/BUKAN PENILAIAN RESMI OJK/);
+        assert.doesNotMatch(finalText,/PRATINJAU INTERNAL/);
 
         const history=await(await send(ratingPath+nextRubric.rows[0].id+'/history','GET',
           cookies.viewer)).json();

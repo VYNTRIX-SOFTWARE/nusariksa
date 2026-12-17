@@ -1,3 +1,4 @@
+import {drawTotpQr,clearTotpQr} from './mfa-qr.js';
 import {
   ApiError, requestJson, getSession, getPermissions, signIn, signOut, changePassword,
   getMfaStatus,setupMfa,confirmMfa,verifyMfaLogin,
@@ -54,7 +55,7 @@ const state = {
   userId: null, permissions: [], assessments: [], load: 'loading', page: 'overview',
   year: 'all', status: 'all', search: '', sort: 'newest', workspaceOrigin:'assessments',
 };
-const pages = {overview: 'Dashboard', assessments: 'Daftar Asesmen', reviews: 'Review & Persetujuan', reports: 'Laporan Asesmen', catalogs: 'Katalog Kontrol', maturity: 'Metodologi Maturitas', 'maturity-assessments': 'Penilaian Maturitas', 'padk-preparations':'Persiapan PADK', 'padk-crosswalk':'QA Pemetaan PADK', 'admin-onboarding':'Akses Pengguna', 'ti-assets':'Inventaris Aset TI', 'ti-risks':'Register Risiko TI', 'ti-incidents':'Insiden TI/Siber', 'ti-findings':'Tindak Lanjut Temuan', 'ti-vendors':'Vendor TI', 'ti-recovery':'Rencana Pemulihan TI', 'ti-work':'Pusat Pekerjaan TI', workspace: 'Assessment Workspace'};
+const pages = {overview: 'Dashboard', assessments: 'Daftar Asesmen', reviews: 'Pemeriksaan dan Persetujuan', reports: 'Laporan Asesmen', catalogs: 'Katalog Kontrol', maturity: 'Metodologi Maturitas', 'maturity-assessments': 'Penilaian Maturitas', 'padk-preparations':'Persiapan PADK', 'padk-crosswalk':'QA Pemetaan PADK', 'admin-onboarding':'Akses Pengguna', 'ti-assets':'Inventaris Aset TI', 'ti-risks':'Register Risiko TI', 'ti-incidents':'Insiden TI/Siber', 'ti-findings':'Tindak Lanjut Temuan', 'ti-vendors':'Vendor TI', 'ti-recovery':'Rencana Pemulihan TI', 'ti-work':'Daftar Pekerjaan TI', workspace: 'Assessment Workspace'};
 
 function show(screen) {
   for (const [name, element] of Object.entries(screens)) element.hidden = name !== screen;
@@ -536,65 +537,129 @@ $('mfa-login-form').addEventListener('submit',async event=>{
   }finally{submit.disabled=false;}
 });
 const mfaDialog=$('mfa-dialog');
+let mfaGeneration=0,mfaBusy=false,mfaTimer=null,mfaDeadline=0;
 const mfaError=message=>{
   $('mfa-error').textContent=message??'';
   $('mfa-error').hidden=!message;
 };
+function mfaStep(step){
+  for(let i=1;i<=3;i++){
+    const item=$('mfa-step-'+i);
+    item.classList.toggle('is-complete',i<step);
+    if(i===step)item.setAttribute('aria-current','step');else item.removeAttribute('aria-current');
+  }
+}
+function clearMfaEnrollment(){
+  if(mfaTimer!==null){clearInterval(mfaTimer);mfaTimer=null;}
+  mfaDeadline=0;
+  clearTotpQr($('mfa-qr'));
+  $('mfa-qr-unavailable').hidden=true;
+  $('mfa-manual').open=false;
+  $('mfa-setup-secret').textContent='';
+  $('mfa-setup-uri').value='';
+  $('mfa-confirm-form').reset();
+}
+function setMfaBusy(busy){
+  mfaBusy=busy;
+  $('mfa-close').disabled=busy;
+  $('mfa-setup-submit').disabled=busy;
+  $('mfa-confirm-submit').disabled=busy||!mfaDeadline||Date.now()>=mfaDeadline;
+  $('mfa-restart').disabled=busy;
+  $('mfa-setup-submit').textContent=busy?'Memproses…':'Lanjutkan';
+  $('mfa-confirm-submit').textContent=busy?'Memverifikasi…':'Aktifkan MFA';
+}
 const clearMfaDialog=()=>{
-  $('mfa-setup-form').reset();$('mfa-confirm-form').reset();
+  mfaGeneration++;
+  clearMfaEnrollment();
+  $('mfa-setup-form').reset();
   $('mfa-enroll-step').hidden=true;
   $('mfa-recovery-step').hidden=true;
   $('mfa-setup-form').hidden=false;
-  $('mfa-setup-secret').textContent='';
-  $('mfa-setup-uri').value='';
   $('mfa-recovery-codes').textContent='';
-  mfaError('');
+  $('mfa-recovery-ack').checked=false;
+  $('mfa-finish').disabled=true;
+  $('mfa-expiry').textContent='Berlaku 10 menit';
+  mfaStep(1);setMfaBusy(false);mfaError('');
 };
+function updateMfaExpiry(){
+  const left=Math.max(0,Math.ceil((mfaDeadline-Date.now())/1000));
+  $('mfa-expiry').textContent=left?'Berlaku '+String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0'):'Kedaluwarsa';
+  if(!left&&!mfaBusy){
+    clearMfaEnrollment();
+    $('mfa-confirm-submit').disabled=true;
+    mfaError('Waktu pengaturan habis. Pilih Mulai ulang pengaturan.');
+  }
+}
 $('mfa-open').addEventListener('click',()=>{
   clearMfaDialog();mfaDialog.showModal();$('mfa-current-password').focus();
 });
-$('mfa-close').addEventListener('click',()=>mfaDialog.close());
-$('mfa-finish').addEventListener('click',()=>mfaDialog.close());
-mfaDialog.addEventListener('close',clearMfaDialog);
+$('mfa-close').addEventListener('click',()=>{if(!mfaBusy)mfaDialog.close();});
+$('mfa-restart').addEventListener('click',()=>{
+  if(mfaBusy)return;
+  clearMfaDialog();$('mfa-current-password').focus();
+});
+$('mfa-recovery-ack').addEventListener('change',()=>{
+  $('mfa-finish').disabled=!$('mfa-recovery-ack').checked;
+});
+$('mfa-finish').addEventListener('click',()=>{if($('mfa-recovery-ack').checked)mfaDialog.close();});
+mfaDialog.addEventListener('cancel',event=>{if(mfaBusy)event.preventDefault();});
+mfaDialog.addEventListener('close',()=>{if(!mfaDialog.open)clearMfaDialog();});
 $('mfa-setup-form').addEventListener('submit',async event=>{
-  event.preventDefault();mfaError('');
-  const button=$('mfa-setup-submit');button.disabled=true;
+  event.preventDefault();if(mfaBusy)return;
+  mfaError('');setMfaBusy(true);
+  const generation=mfaGeneration,started=Date.now();
   try{
     const result=await setupMfa($('mfa-current-password').value);
+    if(generation!==mfaGeneration||!mfaDialog.open)return;
     $('mfa-setup-form').reset();
     $('mfa-setup-form').hidden=true;
     $('mfa-enroll-step').hidden=false;
     $('mfa-setup-secret').textContent=result.secret;
     $('mfa-setup-uri').value=result.otpauthUrl;
+    try{
+      drawTotpQr($('mfa-qr'),result.otpauthUrl);
+      $('mfa-qr').hidden=false;
+    }catch{
+      clearTotpQr($('mfa-qr'));
+      $('mfa-qr-unavailable').hidden=false;
+      $('mfa-manual').open=true;
+    }
+    mfaDeadline=started+600000;
+    mfaStep(2);updateMfaExpiry();
+    mfaTimer=setInterval(updateMfaExpiry,1000);
     $('mfa-confirm-code').focus();
   }catch(err){
+    if(generation!==mfaGeneration||!mfaDialog.open)return;
     mfaError(err instanceof ApiError&&err.status===401
-      ?'Password lama tidak sesuai.'
+      ?'Kata sandi saat ini tidak sesuai.'
       :err instanceof ApiError&&err.status===503
         ?'Kunci MFA server belum dikonfigurasi.'
         :'Tidak dapat memulai pengaturan MFA.');
-  }finally{button.disabled=false;}
+  }finally{if(generation===mfaGeneration)setMfaBusy(false);}
 });
 $('mfa-confirm-form').addEventListener('submit',async event=>{
-  event.preventDefault();mfaError('');
-  const button=$('mfa-confirm-submit');button.disabled=true;
+  event.preventDefault();
+  if(mfaBusy||!mfaDeadline||Date.now()>=mfaDeadline)return;
+  mfaError('');setMfaBusy(true);
+  const generation=mfaGeneration;
   try{
     const result=await confirmMfa($('mfa-confirm-code').value);
+    if(generation!==mfaGeneration||!mfaDialog.open)return;
+    clearMfaEnrollment();
     $('mfa-enroll-step').hidden=true;
-    $('mfa-setup-secret').textContent='';
-    $('mfa-setup-uri').value='';
-    $('mfa-confirm-form').reset();
     $('mfa-recovery-step').hidden=false;
     $('mfa-recovery-codes').textContent=result.recoveryCodes.join('\n');
     $('mfa-open').disabled=true;
     $('mfa-open').textContent='MFA aktif';
+    mfaStep(3);$('mfa-recovery-ack').focus();
   }catch(err){
+    if(generation!==mfaGeneration||!mfaDialog.open)return;
     mfaError(err instanceof ApiError&&err.status===401
       ?'Kode tidak cocok. Periksa waktu dan kode authenticator.'
       :err instanceof ApiError&&err.status===409
-        ?'Pengaturan MFA berakhir. Tutup dialog dan mulai ulang.'
+        ?'Pengaturan MFA berakhir. Pilih Mulai ulang pengaturan.'
         :'Tidak dapat mengaktifkan MFA.');
-  }finally{button.disabled=false;}
+  }finally{if(generation===mfaGeneration)setMfaBusy(false);}
 });
 const passwordDialog=$('change-password-dialog');
 const closePasswordDialog=()=>{
@@ -622,23 +687,23 @@ $('change-password-form').addEventListener('submit',async event=>{
   const error=$('change-password-error'),submit=$('change-password-submit');
   error.hidden=true;error.textContent='';
   if(newPassword!==$('confirm-password').value){
-    error.textContent='Konfirmasi password baru tidak sama.';error.hidden=false;return;
+    error.textContent='Konfirmasi kata sandi tidak cocok.';error.hidden=false;return;
   }
   if(current===newPassword){
-    error.textContent='Password baru harus berbeda dari password lama.';error.hidden=false;return;
+    error.textContent='Kata sandi baru harus berbeda dari kata sandi lama.';error.hidden=false;return;
   }
   submit.disabled=true;
   try{
     await changePassword(current,newPassword);
     closePasswordDialog();
-    notice('Password berhasil diganti. Semua sesi lama telah dicabut.');
+    notice('Kata sandi telah diganti. Sesi lama telah diakhiri.');
   }catch(err){
     if(authFailure(err))return;
     error.textContent=err instanceof ApiError&&err.status===401
-      ?'Password lama tidak sesuai, atau sesi sudah berakhir.'
+      ?'Kata sandi lama tidak sesuai, atau sesi sudah berakhir.'
       :err instanceof ApiError&&err.status===400
-        ?'Password baru tidak valid. Gunakan minimal 12 karakter yang berbeda dari sebelumnya.'
-        :'Tidak dapat mengganti password. Coba kembali.';
+        ?'Gunakan kata sandi baru, minimal 12 karakter.'
+        :'Gagal mengganti kata sandi. Coba lagi.';
     error.hidden=false;
   }finally{submit.disabled=false;}
 });
