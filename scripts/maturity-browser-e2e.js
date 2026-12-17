@@ -9,6 +9,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createServer as createNetServer} from 'node:net';
 import {createPool} from '../apps/api/src/database.js';
+import {buildMaturityReportInTransaction} from '../apps/api/src/maturity-report-pdf.js';
 import {runMigrations} from '../apps/api/src/migrations.js';
 import {hashPassword} from '../apps/api/src/passwords.js';
 import {createServer} from '../apps/api/src/server.js';
@@ -1502,6 +1503,11 @@ async function runBrowser(base,db,fixture,desktopOptions){
       "document.getElementById('ma-review-form').requestSubmit()");
     await until("document.getElementById('ma-review-state').textContent.includes('Disetujui internal')",'approved in reviewer UI');
     assert.equal(await evalJs("document.getElementById('ma-review-form').hidden"),true);
+    assert.equal(await evalJs("document.getElementById('ma-export-pdf').hidden"),false);
+    const maturityPdf=await evalJs("(async()=>{const r=await fetch("+JSON.stringify('/maturity-assessments/'+fixture.assessmentId+'/report.pdf')+");const pdf=await r.text();return {status:r.status,final:pdf.includes('FINAL INTERNAL'),internal:pdf.includes('BUKAN PENILAIAN RESMI OJK')}})()");
+    assert.deepEqual(maturityPdf,{status:200,final:true,internal:true});
+    await evalJs("window.__maturityDownload='';document.addEventListener('click',function capture(e){if(e.target instanceof HTMLAnchorElement&&e.target.download.startsWith('nusariksa-maturitas-')){e.preventDefault();window.__maturityDownload=e.target.download;document.removeEventListener('click',capture,true)}},true);document.getElementById('ma-export-pdf').click()");
+    await until("window.__maturityDownload==="+JSON.stringify('nusariksa-maturitas-'+fixture.assessmentId+'.pdf'),'maturity PDF download button');
     const events=await db.query(
       'SELECT action,submission_cycle FROM maturity_assessment_review_events '+
       'WHERE assessment_id=$1 ORDER BY id',[fixture.assessmentId],
@@ -1709,6 +1715,7 @@ async function main(){
         create:(db,args)=>createMaturityAssessmentInTransaction(db,args),
         list:(db,args)=>listMaturityAssessments(db,args),
         detail:(db,args)=>getMaturityAssessmentInTransaction(db,args),
+        report:buildMaturityReportInTransaction,
         rate:(db,args)=>rateMaturityDomainInTransaction(db,args),
         history:(db,args)=>listMaturityDomainHistory(db,args),
         submit:(db,args)=>submitMaturityAssessmentInTransaction(db,args),
